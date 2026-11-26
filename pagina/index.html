@@ -134,10 +134,17 @@
     <div class="filtros" role="group" aria-label="Período" data-t-aria="periodo">
       <span class="rotulo" data-t="periodo">Período</span>
       <div class="segmentos">
-        <button class="chip" data-semanas="4" aria-pressed="false" data-t="semanas" data-t-arg="4">4 semanas</button>
-        <button class="chip" data-semanas="12" aria-pressed="true" data-t="semanas" data-t-arg="12">12 semanas</button>
-        <button class="chip" data-semanas="26" aria-pressed="false" data-t="semanas" data-t-arg="26">26 semanas</button>
-        <button class="chip" data-semanas="0" aria-pressed="false" data-t="tudo">Tudo</button>
+        <button class="chip" data-periodo="mes" aria-pressed="false" data-t="mes">Mês</button>
+        <button class="chip" data-periodo="tudo" aria-pressed="true" data-t="tudo">Tudo</button>
+      </div>
+      <div class="mesNav" id="statsMes" hidden>
+        <button class="botao icone" id="statsMesAnterior" aria-label="Mês anterior" data-t-aria="mesAnterior">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+        </button>
+        <span id="statsTituloMes"></span>
+        <button class="botao icone" id="statsMesSeguinte" aria-label="Próximo mês" data-t-aria="mesSeguinte">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        </button>
       </div>
     </div>
     <div class="filtros" role="group" aria-label="Ver por" data-t-aria="verPor">

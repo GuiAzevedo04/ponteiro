@@ -349,6 +349,7 @@ body:has(#telaEstatisticas:not([hidden])) { height: auto; min-height: 100dvh; }
 .estatisticas { display: flex; flex-direction: column; gap: 24px; }
 .filtros { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 #telaEstatisticas > .filtros { gap: 12px 24px; }
+#statsTituloMes { font-weight: 600; min-width: 150px; text-align: center; }
 .kpis {
   display: flex;
   flex-wrap: wrap;

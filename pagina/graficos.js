@@ -9,8 +9,9 @@ const $ = id => document.getElementById(id);
 let T, t, H, S, hora, dm, nomeDoDia;
 
 // `barras` são semanas ou dias ({ data, ms, meta, saldo }), conforme `verDias`;
-// `dias` são os dias fechados, para o gráfico do expediente
-export function desenharGraficos(formatos, barras, verDias, dias, resumo) {
+// `dias` são os dias fechados, para o gráfico do expediente; `ateHoje`: o
+// período chega a hoje, então a última semana ainda não terminou
+export function desenharGraficos(formatos, barras, verDias, dias, resumo, ateHoje) {
   ({ T, t, H, S, hora, dm, nomeDoDia } = formatos);
   const x = t();
   // Os textos de cada unidade, com os mesmos campos nos dois lados
@@ -37,7 +38,7 @@ export function desenharGraficos(formatos, barras, verDias, dias, resumo) {
       colSaldo: x.colSaldoSemana,
       graf: x.grafSemanasAria,
       grafSaldo: x.grafSaldoAria,
-      ultimaAberta: true, // a semana atual ainda não terminou
+      ultimaAberta: ateHoje,
     };
   graficoHoras(barras, U);
   graficoSaldo(barras, U);

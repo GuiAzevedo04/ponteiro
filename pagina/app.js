@@ -1114,6 +1114,10 @@ $("btnAplicarImportacao").addEventListener("click", async () => {
 
 const primeiroDoMes = d => new Date(d.getFullYear(), d.getMonth(), 1);
 let mesVisto = primeiroDoMes(new Date());
+const tituloDoMes = d => {
+  const titulo = fmtData(d, T.locale, { month: "long", year: "numeric" });
+  return titulo[0].toUpperCase() + titulo.slice(1);
+};
 
 function selectTipo(tipo, rotulo, bloqueado) {
   return `<select data-campo="tipo" aria-label="${esc(t().tipoDe(rotulo))}"${bloqueado ? " disabled" : ""}>`
@@ -1184,8 +1188,7 @@ function renderHistorico() {
   const metaPadrao = c.metaDia;
   const primeiro = deChave(inicio(dados.registro, agora));
   poe($("colPorHora"), t().colPorHora(simboloMoeda(c.moeda, T.locale)));
-  const titulo = fmtData(mesVisto, T.locale, { month: "long", year: "numeric" });
-  $("tituloMes").textContent = titulo[0].toUpperCase() + titulo.slice(1);
+  $("tituloMes").textContent = tituloDoMes(mesVisto);
   $("mesAnterior").disabled = mesVisto <= primeiroDoMes(primeiro);
   // Até um ano à frente, para marcar férias
   $("mesSeguinte").disabled = mesVisto >= new Date(agora.getFullYear() + 1, agora.getMonth(), 1);
@@ -1343,13 +1346,20 @@ $("btnCsv").addEventListener("click", () => {
 
 // ------------------------------------------------------------------ estatísticas
 
-let periodo = 12;
+// O período é um mês (o primeiro dia dele) ou tudo (null)
+let mesStats = null;
 let verDias = false;
 for (const chip of document.querySelectorAll(".chip")) {
   chip.addEventListener("click", () => {
-    if ("semanas" in chip.dataset) periodo = Number(chip.dataset.semanas);
+    if ("periodo" in chip.dataset) mesStats = chip.dataset.periodo === "mes" ? primeiroDoMes(new Date()) : null;
     else verDias = chip.dataset.por === "dia";
     for (const c of chip.parentElement.children) c.setAttribute("aria-pressed", String(c === chip));
+    renderEstatisticas();
+  });
+}
+for (const [id, passo] of [["statsMesAnterior", -1], ["statsMesSeguinte", 1]]) {
+  $(id).addEventListener("click", () => {
+    mesStats = new Date(mesStats.getFullYear(), mesStats.getMonth() + passo, 1);
     renderEstatisticas();
   });
 }
@@ -1360,31 +1370,37 @@ function renderEstatisticas() {
   const { cal } = c;
   const metaPadrao = c.metaDia;
   const primeiro = deChave(inicio(dados.registro, agora));
-  // Semanas antes do primeiro registro só achatariam os gráficos
-  const desdeInicio = Math.max(1, Math.round((inicioDaSemana(agora) - inicioDaSemana(primeiro)) / (7 * 24 * HORA)) + 1);
-  const n = periodo ? Math.min(periodo, desdeInicio) : desdeInicio;
-  poe($("periodoNota"), periodo > desdeInicio ? t().registrosComecam(dm(primeiro)) : "");
-  const semanas = semanasAte(agora, n, dados.registro, metaPadrao);
-  const de = chaveDia(semanas[0].data);
-  const r = resumoPeriodo(dados.registro, de, agora, c.bolsa, metaPadrao, cal);
+  $("statsMes").hidden = !mesStats;
+  if (mesStats) {
+    $("statsTituloMes").textContent = tituloDoMes(mesStats);
+    $("statsMesAnterior").disabled = mesStats <= primeiroDoMes(primeiro);
+    $("statsMesSeguinte").disabled = mesStats >= primeiroDoMes(agora);
+  }
+  // O período começa no primeiro registro (antes dele só achataria os
+  // gráficos) e um mês que já passou vai até o último dia dele
+  const antes = mesStats && mesStats < primeiro;
+  poe($("periodoNota"), antes ? t().registrosComecam(dm(primeiro)) : "");
+  const de = mesStats && !antes ? mesStats : primeiro;
+  const atual = !mesStats || mesStats >= primeiroDoMes(agora);
+  const fim = atual ? agora : new Date(mesStats.getFullYear(), mesStats.getMonth() + 1, 0);
+  const r = resumoPeriodo(dados.registro, chaveDia(de), fim, c.bolsa, metaPadrao, cal);
 
   const x = t();
   const kpi = (rotulo, valor, sub) => `<div class="card kpi"><span class="rotulo">${rotulo}</span><strong>${valor}</strong><span>${sub}</span></div>`;
   const ou = (v, f) => (v == null ? "—" : f(v));
   poeHtml($("kpis"), [
-    kpi(x.mediaDia, ou(r.mediaDia, H), x.diasFechados(r.dias)),
-    kpi(x.chegadaMedia, ou(r.chegada, hora), x.nosDiasFechados),
-    kpi(x.saidaMedia, ou(r.saida, hora), x.nosDiasFechados),
-    kpi(x.saldoPeriodo, saldoHtml(r.saldo), r.saldo < 0 ? x.horasDevendo : x.horasSobrando),
+    kpi(x.mediaDia, ou(r.mediaDia, H), x.diasPrevistos(r.dias + r.folgas, r.folgas)),
+    kpi(x.saldoPeriodo, saldoHtml(r.saldo), x.feitoDaMeta(H(r.horas), H(r.meta))),
+    kpi(x.expedienteMedio, r.dias ? `${hora(r.chegada)}–${hora(r.saida)}` : "—", x.nosDiasTrabalhados(r.dias)),
     kpi(x.valorHora, ou(r.porHora, grana), x.bolsaPorHora),
   ].join(""));
 
-  const dias = diasFechados(dados.registro, de, chaveDia(agora));
+  const dias = diasFechados(dados.registro, chaveDia(de), chaveDia(fim));
   larguraDesenhada = Math.round($("telaEstatisticas").getBoundingClientRect().width);
   poe($("tituloHoras"), verDias ? x.horasPorDia : x.horasPorSemana);
   poe($("subSaldo"), verDias ? x.saldoAcumuladoSubDia : x.saldoAcumuladoSub);
-  const barras = verDias ? diasAte(semanas[0].data, agora, dados.registro, metaPadrao) : semanas;
-  desenharGraficos({ T, t, H, S, hora, dm, nomeDoDia }, barras, verDias, dias, r);
+  const barras = (verDias ? diasAte : semanasAte)(de, fim, dados.registro, metaPadrao);
+  desenharGraficos({ T, t, H, S, hora, dm, nomeDoDia }, barras, verDias, dias, r, atual);
 }
 
 // Reaproveita o desenho ao mudar o tamanho da janela, sem pular de layout

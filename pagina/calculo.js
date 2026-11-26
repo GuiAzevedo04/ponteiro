@@ -215,12 +215,14 @@ export function noSaldo(reg, metaPadrao) {
   return { ms: trabalhadoDia(reg), meta };
 }
 
-// Saldo da semana (segunda a domingo), parando antes do dia `ate` se houver
-export function semana(segunda, registro, metaPadrao, ate = null) {
+// Saldo da semana (segunda a domingo), parando antes do dia `ate` e pulando
+// os dias antes de `de`, se houver
+export function semana(segunda, registro, metaPadrao, ate = null, de = null) {
   let ms = 0, meta = 0;
   for (let i = 0; i < 7; i++) {
     const k = chaveDia(somaDias(segunda, i));
     if (ate && k >= ate) break;
+    if (de && k < de) continue;
     const c = noSaldo(registro[k], metaPadrao);
     if (c) {
       ms += c.ms;
@@ -609,14 +611,16 @@ export function csvDoMes(linhas, o = CSV_PT) {
 
 // ------------------------------------------------------------------ estatísticas
 
-// As `n` semanas que terminam na semana de `fim`, mais antiga primeiro
-export function semanasAte(fim, n, registro, metaPadrao) {
-  const ultima = inicioDaSemana(fim);
+// As semanas de `de` até `fim` (datas), mais antiga primeiro. As das pontas
+// só somam os dias do período, e a primeira começa (`data`) em `de`.
+export function semanasAte(de, fim, registro, metaPadrao) {
+  const primeiro = chaveDia(de);
   const amanha = chaveDia(somaDias(fim, 1));
-  return Array.from({ length: n }, (_, i) => {
-    const data = somaDias(ultima, -7 * (n - 1 - i));
-    return { data, ...semana(data, registro, metaPadrao, amanha) };
-  });
+  const semanas = [];
+  for (let s = inicioDaSemana(de); s <= fim; s = somaDias(s, 7)) {
+    semanas.push({ data: s < de ? de : s, ...semana(s, registro, metaPadrao, amanha, primeiro) });
+  }
+  return semanas;
 }
 
 // Os dias de `de` até `fim` (datas) que entram no saldo, mais antigo primeiro
@@ -651,6 +655,7 @@ export function resumoPeriodo(registro, de, hoje, bolsaDe, metaPadrao, cal = CAL
   const dias = diasFechados(registro, de, ate);
   let saldo = 0;
   let bolsa = 0;
+  let folgas = 0;
   for (let d = deChave(de); chaveDia(d) <= ate; d = somaDias(d, 1)) {
     const k = chaveDia(d);
     // Trabalho de hoje ainda aberto: a bolsa do dia sem as horas inflaria o
@@ -658,12 +663,19 @@ export function resumoPeriodo(registro, de, hoje, bolsaDe, metaPadrao, cal = CAL
     if (k === ate && tipoDe(registro[k]) === "trabalho" && !fechado(registro[k])) break;
     const c = noSaldo(registro[k], metaPadrao);
     if (c) saldo += c.ms - c.meta;
+    if (c && tipoDe(registro[k]) === "folga") folgas++;
     if (util(d, registro, cal)) bolsa += valorDia(d, bolsaDe(d), registro, cal);
   }
   const horas = dias.reduce((a, d) => a + d.ms, 0);
+  // Os dias do saldo são os trabalhados e as folgas: o dia em que não se foi
+  // entra na média com 0h, senão a média passa da meta com o saldo negativo
+  const previstos = dias.length + folgas;
   return {
     dias: dias.length,
-    mediaDia: media(dias.map(d => d.ms)),
+    folgas,
+    horas,
+    meta: horas - saldo,
+    mediaDia: previstos ? horas / previstos : null,
     chegada: media(dias.map(d => d.entrada)),
     saida: media(dias.map(d => d.saida)),
     saldo,
