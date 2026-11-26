@@ -24,8 +24,8 @@ conta, sem nuvem e sem anúncio.
   folga, férias, atestado ou feriado. Exporta o mês para CSV, só para ler: o
   backup completo é o arquivo de Ajustes.
 - **Estatísticas.** Horas contra a meta e saldo acumulado, por semana ou por
-  dia, e o expediente dia a dia, em 4, 12 ou 26 semanas ou tudo. Cada gráfico
-  tem uma versão em tabela.
+  dia, e o expediente dia a dia, mês a mês ou desde o primeiro registro. A
+  média por dia conta as folgas como 0h. Cada gráfico tem uma versão em tabela.
 - **Feriados prontos.** Já conhece os feriados nacionais do Brasil, inclusive
   Carnaval, Sexta-feira Santa e Corpus Christi. Os da sua cidade e os recessos
   você acrescenta em Ajustes.
