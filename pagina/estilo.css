@@ -390,6 +390,9 @@ svg .eixo { fill: var(--apagado); font-size: 13px; font-variant-numeric: tabular
 svg .linha-serie { fill: none; stroke: var(--serie); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
 svg .lavagem { fill: var(--serie); fill-opacity: 0.1; }
 svg .ponto { fill: var(--serie); stroke: var(--superficie); stroke-width: 2; }
+svg .linha-serie.queda { stroke: var(--vermelho); }
+svg .lavagem.queda { fill: var(--vermelho); }
+svg .ponto.queda { fill: var(--vermelho); }
 svg .rotulo-dado { fill: var(--texto); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
 svg .seg { fill: var(--serie); }
 svg .ref { stroke: var(--texto-2); stroke-width: 1.5; }
@@ -419,6 +422,7 @@ svg .alvo:focus-visible { stroke: var(--azul); stroke-width: 2; }
 .dica div { display: flex; align-items: center; gap: 8px; }
 .dica b { font-weight: 600; font-variant-numeric: tabular-nums; }
 .dica .tecla { width: 12px; height: 2px; border-radius: 1px; background: var(--serie); }
+.dica .tecla.queda { background: var(--vermelho); }
 .dica .tecla.neutra { background: var(--texto-2); }
 .dica .tecla.nada { background: none; }
 

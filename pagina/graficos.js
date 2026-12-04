@@ -156,13 +156,27 @@ function graficoSaldo(barras, U) {
     if (mostraRotulo(i, barras.length, banda)) g += `<text class="eixo" x="${x(i)}" y="${A - 6}" text-anchor="middle">${dm(b.data)}</text>`;
   });
   const pontos = acum.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`);
-  g += `<path class="lavagem" d="M${x(0)},${y(0)}L${pontos.join("L")}L${x(acum.length - 1)},${y(0)}Z"/>`;
-  g += `<path class="linha-serie" d="M${pontos.join("L")}"/>`;
+  const cai = i => barras[i].saldo < 0;
+  // Agrupa trechos seguidos no mesmo sentido para manter as junções arredondadas
+  const trechos = [];
+  for (let i = 1; i < acum.length; i++) {
+    const cl = cai(i) ? " queda" : "";
+    const ultTrecho = trechos.at(-1);
+    if (ultTrecho && ultTrecho[2] === cl) ultTrecho[1] = i;
+    else trechos.push([i - 1, i, cl]);
+  }
+  const y0 = y(0).toFixed(1);
+  for (const [ini, fim, cl] of trechos) {
+    g += `<path class="lavagem${cl}" d="M${x(ini).toFixed(1)},${y0}L${pontos.slice(ini, fim + 1).join("L")}L${x(fim).toFixed(1)},${y0}Z"/>`;
+  }
+  for (const [ini, fim, cl] of trechos) {
+    g += `<path class="linha-serie${cl}" d="M${pontos.slice(ini, fim + 1).join("L")}"/>`;
+  }
   const ult = acum.length - 1;
-  g += `<circle class="ponto" cx="${x(ult)}" cy="${y(acum[ult])}" r="5"/>`;
+  g += `<circle class="ponto${cai(ult) ? " queda" : ""}" cx="${x(ult)}" cy="${y(acum[ult])}" r="5"/>`;
   g += `<text class="rotulo-dado" x="${x(ult) + 10}" y="${y(acum[ult])}" dy="0.32em">${S(acum[ult] * HORA)}</text>`;
   acum.forEach((v, i) => {
-    g += `<g class="foco" data-i="${i}"><line x1="${x(i)}" x2="${x(i)}" y1="${m.t}" y2="${m.t + h}"/><circle class="ponto" cx="${x(i)}" cy="${y(v)}" r="5"/></g>`;
+    g += `<g class="foco" data-i="${i}"><line x1="${x(i)}" x2="${x(i)}" y1="${m.t}" y2="${m.t + h}"/><circle class="ponto${cai(i) ? " queda" : ""}" cx="${x(i)}" cy="${y(v)}" r="5"/></g>`;
   });
   barras.forEach((b, i) => {
     g += `<rect class="alvo" data-i="${i}" tabindex="0" x="${m.l + banda * i}" y="${m.t}" width="${banda}" height="${h}" aria-label="${esc(`${U.ate(U.rot(b))}: ${S(acum[i] * HORA)}`)}"/>`;
@@ -170,7 +184,7 @@ function graficoSaldo(barras, U) {
   const area = montarFigura("gSaldo", `${svgAbre(L, A, U.grafSaldo)}${g}</svg>`, tabela);
   ligarDicas(area, i => ({
     titulo: U.ate(U.rot(barras[i])),
-    linhas: [[S(acum[i] * HORA), t().acumulado, ""], [S(barras[i].saldo), U.naUnidade, "nada"]],
+    linhas: [[S(acum[i] * HORA), t().acumulado, cai(i) ? "queda" : ""], [S(barras[i].saldo), U.naUnidade, "nada"]],
   }));
 }
 
