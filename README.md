@@ -38,11 +38,11 @@ horas e bolsa ou salário mensal — local, sem conta e sem nuvem.
 
 **Estatísticas**: médias do período, horas contra a meta, saldo acumulado e expediente dia a dia.
 
-![Estatísticas no tema escuro: média de 19h40 por dia, chegada média 03:28, saída média 23:23, saldo de +724h00 e gráficos de barras e de linha](.github/tela-estatisticas.png)
+![Estatísticas no tema escuro: média de 17h50 por dia, saldo de +626h45, expediente médio 03:22–23:18 e gráficos de barras, linha com trecho negativo em vermelho e expediente dia a dia](.github/tela-estatisticas.png)
 
 **Ajustes**: meta semanal, bolsa, moedas, idioma, tema, cores, ícone da aba, feriados extras, backups e exportação/importação.
 
-![Ajustes no tema escuro: 10 horas por semana, bolsa de 1000000000, real brasileiro, feriados extras como Dia da Mentira e a lista de backups](.github/tela-ajustes.png)
+![Ajustes no tema escuro: 10 horas por semana, bolsa de 1000000000, ícone da aba, feriados extras como Dia da Mentira, backups e exportação/importação](.github/tela-ajustes.png)
 
 ## Escopo
 
