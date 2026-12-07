@@ -68,8 +68,8 @@ export default {
     ritmoMes: (saldo, fim) => `Month: ${saldo}${fim ? ` · at this pace, ends at ${fim}` : ""}`,
     ritmoMesDica: (media, base, restantes) =>
       `Average of ${media} over ${days(base)} closed, applied to the ${restantes} working day${restantes === 1 ? "" : "s"} left`,
-    pendenciaVarios: (n, lista) => `${n} days with a missing or wrong departure, left out of the balance: ${lista}`,
-    pendenciaUm: (dia, invertida) => `${dia} ${invertida ? "has the departure before the arrival" : "has no departure"} and is left out of the balance`,
+    pendenciaVarios: (n, lista) => `${n} days with a missing or wrong arrival/departure, left out of the balance: ${lista}`,
+    pendenciaUm: (dia, problema) => `${dia} ${problema === "invertida" || problema === true ? "has the departure before the arrival" : problema === "semChegada" ? "has no arrival" : "has no departure"} and is left out of the balance`,
     preencher: "Fill in",
     chegueiAs: "Arrived at",
     agora: "now",
@@ -122,7 +122,7 @@ export default {
     semChegada: "no arrival",
     nadaNoMes: "Nothing recorded this month.",
     resumoMes: (feito, meta, saldo) => `This month: ${feito} of ${meta} (${saldo})`,
-    resumoValeram: (n, valor) => `${n} working day${n === 1 ? "" : "s"} so far earned ${valor}`,
+    resumoValeram: (n, valor, atual = true) => `${n} working day${n === 1 ? "" : "s"}${atual ? " so far" : ""} earned ${valor}`,
     resumoSemana: saldo => `this week: ${saldo}`,
     resumoFecha: saldo => `at this pace, the month ends at ${saldo}`,
     registroApagado: dia => `Record for ${dia} deleted`,
@@ -247,7 +247,7 @@ export default {
     importaSaem: (lista, n) => `Removed: ${lista} (${days(n)}).`,
     ajustesMudam: "Settings change.",
     ajustesFicam: "Settings don't change.",
-    importado: n => `Data imported (${days(n)})`,
+    importado: n => (n ? `Data imported (${days(n)})` : "Settings imported"),
     restaurado: (dia, n) => `Record back to the start of ${dia} (${days(n)})`,
   },
 };

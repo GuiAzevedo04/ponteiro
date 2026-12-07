@@ -3,7 +3,7 @@
 // funções, para cada idioma pôr as palavras e o plural no lugar certo.
 import { DURACAO_PT, DIAS, CSV_PT } from "../calculo.js";
 
-const dias = n => `${n} dia${n > 1 ? "s" : ""}`;
+const dias = n => `${n} dia${n === 1 ? "" : "s"}`;
 
 export default {
   codigo: "pt",
@@ -46,7 +46,7 @@ export default {
     pctMeta: p => `${p}% da meta`,
     infoHora: (valor, meta) => `valor da hora ${valor} · meta do dia ${meta}`,
     definaHoras: "defina as horas por semana",
-    infoMes: (n, valor) => `${n} dias úteis no mês · ${valor} por dia`,
+    infoMes: (n, valor) => `${n} ${n === 1 ? "dia útil" : "dias úteis"} no mês · ${valor} por dia`,
     hojeE: tipo => `Hoje: ${tipo}`,
     preenchaChegada: "Preencha a hora de chegada",
     semanaEmDia: "Semana em dia",
@@ -69,8 +69,8 @@ export default {
     ritmoMes: (saldo, fim) => `Mês: ${saldo}${fim ? ` · neste ritmo, fecha em ${fim}` : ""}`,
     ritmoMesDica: (media, base, restantes) =>
       `Média de ${media} nos ${dias(base)} fechados, nos ${dias(restantes)} de trabalho que faltam`,
-    pendenciaVarios: (n, lista) => `${n} dias com a saída faltando ou errada, fora do saldo: ${lista}`,
-    pendenciaUm: (dia, invertida) => `${dia} ${invertida ? "tem a saída antes da chegada" : "ficou sem saída"} e está fora do saldo`,
+    pendenciaVarios: (n, lista) => `${n} dias com chegada ou saída faltando ou errada, fora do saldo: ${lista}`,
+    pendenciaUm: (dia, problema) => `${dia} ${problema === "invertida" || problema === true ? "tem a saída antes da chegada" : problema === "semChegada" ? "ficou sem chegada" : "ficou sem saída"} e está fora do saldo`,
     preencher: "Preencher",
     chegueiAs: "Cheguei às",
     agora: "agora",
@@ -125,7 +125,7 @@ export default {
     semChegada: "sem chegada",
     nadaNoMes: "Nada registrado neste mês.",
     resumoMes: (feito, meta, saldo) => `No mês: ${feito} de ${meta} (${saldo})`,
-    resumoValeram: (n, valor) => `${n} dias úteis até hoje valeram ${valor}`,
+    resumoValeram: (n, valor, atual = true) => `${n} ${n === 1 ? "dia útil" : "dias úteis"}${atual ? " até hoje" : ""} ${n === 1 ? "valeu" : "valeram"} ${valor}`,
     resumoSemana: saldo => `esta semana: ${saldo}`,
     resumoFecha: saldo => `neste ritmo, o mês fecha em ${saldo}`,
     registroApagado: dia => `Registro de ${dia} apagado`,
@@ -135,7 +135,7 @@ export default {
     relTitulo: mes => `Folha de horas · ${mes}`,
     relCab: (horas, bolsa) => `${horas}h por semana · bolsa mensal de ${bolsa}`,
     relColunas: ["Data", "Dia", "Tipo", "Chegada", "Almoço", "Saída", "Horas"],
-    relTotais: (feito, meta, saldo, n) => `Trabalhado: <b>${feito}</b> de ${meta} · saldo <b>${saldo}</b> · ${n} dias trabalhados`,
+    relTotais: (feito, meta, saldo, n) => `Trabalhado: <b>${feito}</b> de ${meta} · saldo <b>${saldo}</b> · ${n} ${n === 1 ? "dia trabalhado" : "dias trabalhados"}`,
     relTipo: (tipo, n) => `${tipo}: ${dias(n)}`,
     bolsista: "Bolsista",
     orientador: "Orientador(a)",
@@ -253,7 +253,7 @@ export default {
     importaSaem: (lista, n) => `Saem: ${lista} (${dias(n)}).`,
     ajustesMudam: "Os ajustes mudam.",
     ajustesFicam: "Os ajustes não mudam.",
-    importado: n => `Dados importados (${dias(n)})`,
+    importado: n => (n ? `Dados importados (${dias(n)})` : "Ajustes importados"),
     restaurado: (dia, n) => `Registro de volta ao começo de ${dia} (${dias(n)})`,
   },
 };

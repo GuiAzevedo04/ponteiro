@@ -6,6 +6,8 @@ import { calendario } from "./feriados.js";
 
 export const HORA = 3600000;
 export const MINUTO = 60000;
+const MAX_HORAS = 1000;
+const MAX_BOLSA = 1e12;
 
 export const pad = n => String(n).padStart(2, "0");
 // Texto que entra em HTML montado com innerHTML
@@ -77,19 +79,20 @@ export function lerDuracao(texto) {
     .replace(/\s+/g, "");
   if (!s) return 0;
   let m;
-  if ((m = s.match(/^(\d+)h(?:(\d+)(?:m|min)?)?$/))) return Number(m[1]) + Number(m[2] ?? 0) / 60;
-  if ((m = s.match(/^(\d+[.,]\d+)h$/))) return Number(m[1].replace(",", "."));
-  if ((m = s.match(/^(\d+)(?:m|min)$/))) return Number(m[1]) / 60;
-  if ((m = s.match(/^(\d+):(\d\d)h?$/))) return Number(m[1]) + Number(m[2]) / 60;
-  if (/^\d+([.,]\d+)?$/.test(s)) {
+  let h = null;
+  if ((m = s.match(/^(\d+)h(?:(\d+)(?:m|min)?)?$/))) h = Number(m[1]) + Number(m[2] ?? 0) / 60;
+  else if ((m = s.match(/^(\d+[.,]\d+)h$/))) h = Number(m[1].replace(",", "."));
+  else if ((m = s.match(/^(\d+)(?:m|min)$/))) h = Number(m[1]) / 60;
+  else if ((m = s.match(/^(\d+):(\d\d)h?$/))) h = Number(m[1]) + Number(m[2]) / 60;
+  else if (/^\d+([.,]\d+)?$/.test(s)) {
     const n = Number(s.replace(",", "."));
-    return n < 10 ? n : n / 60;
+    h = n < 10 ? n : n / 60;
   }
-  return null;
+  return h !== null && Number.isFinite(h) && h >= 0 && h <= MAX_HORAS ? h : null;
 }
 
 export function fmtDuracao(horas, d = DURACAO_PT) {
-  const min = Math.round(horas * 60);
+  const min = Math.round((horas || 0) * 60);
   if (!min) return "0";
   return d.almoco(Math.floor(min / 60), min % 60);
 }
@@ -187,7 +190,7 @@ export function trabalhadoMs(reg, ate) {
   let ms = Math.max(0, ate - entrada);
   if (reg.almoco) {
     const ini = emMs(reg.almoco);
-    const fim = ini + reg.almocoHoras * HORA;
+    const fim = ini + (reg.almocoHoras || 0) * HORA;
     ms -= Math.max(0, Math.min(ate, fim) - Math.max(ini, entrada));
   }
   return Math.max(0, ms);
@@ -304,7 +307,7 @@ export function saidaPara(reg, horas) {
   if (reg.almoco) {
     const ini = emMs(reg.almoco);
     const ref = Math.max(ini, entrada);
-    if (ref < s) s += Math.max(0, ini + reg.almocoHoras * HORA - ref);
+    if (ref < s) s += Math.max(0, ini + (reg.almocoHoras || 0) * HORA - ref);
   }
   return s;
 }
@@ -341,7 +344,7 @@ export function diasDoMes(ano, mes, registro, hoje = new Date(), cal = CAL_PADRA
 // Campo apagado (o tipo que volta a ser "trabalho") também tem hora no mapa.
 function juntar(a, ta, qa, b, tb, qb) {
   const out = { ...b };
-  const t = { ...(tb ?? {}) };
+  const t = tb ? { ...tb } : (qb ? Object.fromEntries(Object.keys(b).map(c => [c, qb])) : {});
   let aGanhou = false;
   const quando = (mapa, geral, campo) => (mapa ? mapa[campo] ?? 0 : geral);
   for (const campo of new Set([...Object.keys(a), ...Object.keys(b), ...Object.keys(ta ?? {})])) {
@@ -396,7 +399,10 @@ export function mesclar(local, remoto) {
   };
 }
 
-const mesmoConteudo = (a, b) => JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort());
+const canon = v => (v && typeof v === "object" && !Array.isArray(v)
+  ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canon(v[k])]))
+  : v);
+const mesmoConteudo = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
 
 // Volta o registro ao de um backup sem brigar com a sincronização: todo campo
 // de um dia que muda ganha a hora de agora, e o dia que o backup não tinha
@@ -434,14 +440,12 @@ export function restaurar(dados, backup, agora = Date.now()) {
 // aceita digitar tem de voltar do próprio arquivo.
 const objeto = v => v !== null && typeof v === "object" && !Array.isArray(v);
 const HORARIO = /^([01]\d|2[0-3]):[0-5]\d$/;
-const MAX_HORAS = 1000;
-const MAX_BOLSA = 1e12;
 
 const ehTexto = v => typeof v === "string";
 const horario = v => ehTexto(v) && (v === "" || HORARIO.test(v));
-const numeroEm = max => v => ehTexto(v) && Math.abs(Number(v)) <= max; // Number("") = 0: campo limpo
+const numeroEm = max => v => ehTexto(v) && (v === "" || (v.trim() !== "" && Number(v) >= 0 && Number(v) <= max));
 const moeda = v => ehTexto(v) && /^([A-Za-z]{3})?$/.test(v);
-const horas = v => typeof v === "number" && Math.abs(v) <= MAX_HORAS;
+const horas = v => typeof v === "number" && v >= 0 && v <= MAX_HORAS;
 const marca = v => v === undefined || Number.isFinite(v);
 const marcas = m => m === undefined || (objeto(m) && Object.values(m).every(Number.isFinite));
 
@@ -559,14 +563,16 @@ export function linhasDoMes(ano, mes, registro, metaPadrao, hoje = new Date(), c
   return diasDoMes(ano, mes, registro, hoje, cal).map(({ k, reg, feriado }) => {
     // Folga marcada à frente só entra no saldo quando o dia chega
     const conta = k > ultimo ? null : noSaldo(reg, metaPadrao);
+    const tipo = feriado ? "feriado" : tipoDe(reg);
+    const trabalho = tipo === "trabalho";
     return {
       k,
-      tipo: feriado ? "feriado" : tipoDe(reg),
+      tipo,
       feriado: feriado ?? null,
-      entrada: reg?.entrada ?? "",
-      almoco: reg?.almoco ?? "",
-      almocoHoras: reg?.almoco ? Number(reg.almocoHoras) : 0,
-      saida: reg?.saida ?? "",
+      entrada: trabalho ? (reg?.entrada ?? "") : "",
+      almoco: trabalho ? (reg?.almoco ?? "") : "",
+      almocoHoras: trabalho && reg?.almoco ? Number(reg.almocoHoras) || 0 : 0,
+      saida: trabalho ? (reg?.saida ?? "") : "",
       trabalhado: conta?.ms ?? null,
       meta: conta?.meta ?? null,
     };
@@ -618,7 +624,10 @@ export function semanasAte(de, fim, registro, metaPadrao) {
   const amanha = chaveDia(somaDias(fim, 1));
   const semanas = [];
   for (let s = inicioDaSemana(de); s <= fim; s = somaDias(s, 7)) {
-    semanas.push({ data: s < de ? de : s, ...semana(s, registro, metaPadrao, amanha, primeiro) });
+    const data = s < de ? de : s;
+    const r = semana(s, registro, metaPadrao, amanha, primeiro);
+    if ((data.getDay() === 0 || data.getDay() === 6) && !r.ms && !r.meta) continue;
+    semanas.push({ data, ...r });
   }
   return semanas;
 }
@@ -641,14 +650,14 @@ export function diasFechados(registro, de, ate) {
     .sort()
     .map(k => {
       const reg = registro[k];
-      const almoco = reg.almoco ? { ini: emMs(reg.almoco), fim: emMs(reg.almoco) + reg.almocoHoras * HORA } : null;
+      const almoco = reg.almoco ? { ini: emMs(reg.almoco), fim: emMs(reg.almoco) + (reg.almocoHoras || 0) * HORA } : null;
       return { k, entrada: emMs(reg.entrada), saida: emMs(reg.saida), almoco, ms: trabalhadoDia(reg) };
     });
 }
 
 const media = xs => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 
-export function resumoPeriodo(registro, de, hoje, bolsaDe, metaPadrao, cal = CAL_PADRAO) {
+export function resumoPeriodo(registro, de, hoje, bolsaDe, metaPadrao, cal = CAL_PADRAO, ateHoje = true) {
   const ate = chaveDia(hoje);
   // Antes do primeiro registro a bolsa não conta: inflaria o valor da hora
   de = de > inicio(registro, hoje) ? de : inicio(registro, hoje);
@@ -660,7 +669,7 @@ export function resumoPeriodo(registro, de, hoje, bolsaDe, metaPadrao, cal = CAL
     const k = chaveDia(d);
     // Trabalho de hoje ainda aberto: a bolsa do dia sem as horas inflaria o
     // valor da hora. Folga, férias e afins de hoje já estão completos.
-    if (k === ate && tipoDe(registro[k]) === "trabalho" && !fechado(registro[k])) break;
+    if (ateHoje && k === ate && tipoDe(registro[k]) === "trabalho" && !fechado(registro[k])) break;
     const c = noSaldo(registro[k], metaPadrao);
     if (c) saldo += c.ms - c.meta;
     if (c && tipoDe(registro[k]) === "folga") folgas++;
