@@ -122,7 +122,7 @@
     </div>
     <div class="tabela">
       <table>
-        <thead><tr><th data-t="colDia">Dia</th><th data-t="colTipo">Tipo</th><th data-t="colChegada">Chegada</th><th data-t="colAlmoco">Almoço</th><th data-t="colDuracao">Duração</th><th data-t="colSaida">Saída</th><th data-t="colTrabalhado">Trabalhado</th><th data-t="colValeu">Valeu</th><th id="colPorHora">R$/h</th><th class="acao"><span hidden data-t="apagar">Apagar</span></th></tr></thead>
+        <thead><tr><th data-t="colDia">Dia</th><th data-t="colTipo">Tipo</th><th data-t="colChegada">Chegada</th><th data-t="colAlmoco">Almoço</th><th data-t="colDuracao">Duração</th><th data-t="colSaida">Saída</th><th data-t="colTrabalhado">Trabalhado</th><th data-t="colValeu">Valeu</th><th id="colPorHora">R$/h</th><th class="acao"><span class="sr" data-t="apagar">Apagar</span></th></tr></thead>
         <tbody id="linhas"></tbody>
       </table>
     </div>
@@ -194,7 +194,7 @@
 </main>
 
 <dialog id="ajustes" aria-labelledby="ajustesTitulo">
-  <form method="dialog">
+  <form method="dialog" novalidate>
     <h2 id="ajustesTitulo" data-t="ajustes">Ajustes</h2>
     <label><span data-t="horasSemana">Horas por semana</span> <input id="horasSemana" type="number" min="1" max="60" step="0.5"></label>
     <label><span data-t="bolsaMensal">Bolsa mensal</span> <input id="salario" type="number" min="0" step="0.01"></label>

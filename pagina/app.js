@@ -229,6 +229,10 @@ function mudarDia(k, mudancas) {
   const mudou = c => !atual || (c === "tipo" ? tipoDe(atual) !== (novos.tipo || "trabalho") : atual[c] !== novos[c]);
   const t = { ...atual?.t };
   for (const c of Object.keys(atual ? novos : reg)) if (mudou(c)) t[c] = agora;
+  if (reg.almoco && reg.almocoHoras === undefined) {
+    reg.almocoHoras = cfg().almocoHoras;
+    t.almocoHoras = agora;
+  }
   if (reg.tipo === "trabalho") delete reg.tipo;
   dados.registro[k] = { ...reg, t, atualizado: agora };
   salvar();
@@ -285,6 +289,7 @@ async function enviar() {
   }
   enviando = true;
   const marca = edicoes;
+  let esgotou = true;
   try {
     // O If-Match diz em cima de qual versão do arquivo foi feita a mudança. Se
     // outra aba ou outro navegador gravou antes, o servidor responde 409 com
@@ -301,6 +306,7 @@ async function enviar() {
         if (r.status === 409) atual = await r.json();
       } catch {
         online = false; // sem servidor: a mudança fica pendente no navegador
+        esgotou = false;
         break;
       }
       versao = r.headers.get("ETag") ?? versao;
@@ -310,6 +316,14 @@ async function enviar() {
         local.gravar("horas.dados", JSON.stringify(dados));
         aoMudarDeFora();
         continue;
+      }
+      esgotou = false;
+      if (r.status === 413) {
+        online = true;
+        pendente = false;
+        local.apagar("horas.pendente");
+        toast(t().importarGrande);
+        break;
       }
       online = r.ok;
       if (r.ok && edicoes === marca) {
@@ -325,6 +339,8 @@ async function enviar() {
   if (enviarDeNovo) {
     enviarDeNovo = false;
     enviar();
+  } else if (esgotou) {
+    envioTimer = setTimeout(enviar, 1000);
   }
 }
 
@@ -401,10 +417,17 @@ function aoMudarDeFora() {
   if (tela === "estatisticas") renderEstatisticas();
 }
 
+const esquemaClaro = matchMedia("(prefers-color-scheme: light)");
+esquemaClaro.addEventListener("change", () => {
+  if (pronto && cfg().tema === "auto") aplicarTema();
+});
+
 function aplicarTema() {
   const c = cfg();
   document.documentElement.dataset.tema = c.tema;
   document.documentElement.dataset.cores = c.cores;
+  const claro = c.tema === "claro" || (c.tema === "auto" && esquemaClaro.matches);
+  document.querySelector('meta[name="theme-color"]').content = claro ? "#f4f3f0" : "#121316";
   // inicio.js lê antes de pintar, para o tema claro não piscar escuro
   local.gravar("horas.tema", c.tema);
   local.gravar("horas.cores", c.cores);
@@ -475,8 +498,7 @@ function registrarHoje(digitou = false) {
   const agora = new Date();
   const k = chaveDia(agora);
   const atual = vivo(dados.registro[k]);
-  if (!atual && !digitou && dados.registro[k]?.apagado) return;
-  if (!atual && !util(agora, dados.registro, cfg().cal)) return;
+  if (!atual && !digitou && (dados.registro[k]?.apagado || !util(agora, dados.registro, cfg().cal))) return;
   const novo = regDosCampos();
   // Só grava se algo mudou: abrir a página não pode virar uma gravação
   const mudou = !atual || tipoDe(atual) !== novo.tipo
@@ -484,15 +506,14 @@ function registrarHoje(digitou = false) {
   if (mudou) mudarDia(k, novo);
 }
 
-function aoEditarHoje() {
-  $("almocoHoras").setAttribute("aria-invalid", String(lerDuracao($("almocoHoras").value) == null));
-  const r = regDosCampos();
-  mudarCampos({
-    entrada: r.entrada,
-    almoco: $("almoco").value,
-    almocoHoras: String(r.almocoHoras),
-    temAlmoco: String($("temAlmoco").checked),
-  });
+function aoEditarHoje(e) {
+  const horasAlmoco = lerDuracao($("almocoHoras").value);
+  $("almocoHoras").setAttribute("aria-invalid", String(horasAlmoco == null));
+  const id = e?.target?.id;
+  if (id === "entrada") mudarCampos({ entrada: $("entrada").value });
+  else if (id === "almoco") mudarCampos({ almoco: $("almoco").value });
+  else if (id === "almocoHoras" && horasAlmoco != null) mudarCampos({ almocoHoras: String(horasAlmoco) });
+  else if (id === "temAlmoco") mudarCampos({ temAlmoco: String($("temAlmoco").checked) });
   registrarHoje(true);
   $("almoco").disabled = !$("temAlmoco").checked;
   recalcular();
@@ -506,7 +527,7 @@ $("almocoHoras").addEventListener("change", e => {
 });
 $("btnAgora").addEventListener("click", () => {
   $("entrada").value = hhmm(new Date());
-  aoEditarHoje();
+  aoEditarHoje({ target: $("entrada") });
 });
 $("temExtra").addEventListener("input", () => {
   mudarCampos({ temExtra: String($("temExtra").checked) });
@@ -514,6 +535,7 @@ $("temExtra").addEventListener("input", () => {
 });
 
 $("btnSaida").addEventListener("click", () => {
+  if (calc?.tipo !== "trabalho") return;
   const agora = new Date();
   const k = chaveDia(agora);
   if (vivo(dados.registro[k])?.saida) mudarDia(k, { saida: "" });
@@ -550,7 +572,7 @@ function recalcular() {
   }
   const temEntrada = Boolean(reg.entrada) && horasDia > 0;
   calc = {
-    k, minuto: agora.getMinutes(), horasDia, reg, tipo: reg.tipo, saldo, saldoComHoje, compensar, vDia, diasPassados,
+    k, minuto: Math.floor(agora.getTime() / MINUTO), horasDia, reg, tipo: reg.tipo, saldo, saldoComHoje, compensar, vDia, diasPassados,
     diasUteis: diasUteisMes(agora.getFullYear(), agora.getMonth(), dados.registro, cal),
     temEntrada, ehUtil: util(agora, dados.registro, cal), saiu: saiu ? emMs(saiu) : null, saiuTexto: saiu,
     meta: temEntrada ? saidaPara(reg, horasDia) : null,
@@ -574,15 +596,17 @@ function desenharPendencia(agora) {
   for (let i = 7; i >= 1; i--) {
     const d = somaDias(agora, -i);
     const reg = vivo(dados.registro[chaveDia(d)]);
-    if (reg?.entrada && tipoDe(reg) === "trabalho" && !fechado(reg)) pendentes.push(d);
+    if ((reg?.entrada || reg?.saida) && tipoDe(reg) === "trabalho" && !fechado(reg)) pendentes.push(d);
   }
   const p = $("pendencia");
   p.hidden = !pendentes.length;
   if (p.hidden) return;
   const [d] = pendentes;
+  const reg = dados.registro[chaveDia(d)];
+  const problema = saidaAntes(reg) ? "invertida" : reg.entrada ? "semSaida" : "semChegada";
   poe($("pendenciaTexto"), pendentes.length > 1
     ? t().pendenciaVarios(pendentes.length, pendentes.map(nomeDoDia).join(", "))
-    : t().pendenciaUm(nomeDoDia(d), saidaAntes(dados.registro[chaveDia(d)])));
+    : t().pendenciaUm(nomeDoDia(d), problema));
 }
 
 $("btnPendencia").addEventListener("click", () => {
@@ -590,7 +614,8 @@ $("btnPendencia").addEventListener("click", () => {
   if (!d) return;
   mesVisto = primeiroDoMes(d);
   irPara("historico");
-  const campo = $("linhas").querySelector(`tr[data-dia="${chaveDia(d)}"] [data-campo="saida"]`);
+  const reg = vivo(dados.registro[chaveDia(d)]);
+  const campo = $("linhas").querySelector(`tr[data-dia="${chaveDia(d)}"] [data-campo="${reg?.entrada ? "saida" : "entrada"}"]`);
   campo?.focus();
   campo?.scrollIntoView({ block: "center" });
 });
@@ -635,6 +660,7 @@ function desenharMinuto(agora) {
     else if (compensar) poeHtml(info, t().compensando(saldoHtml(saldo)));
     else poeHtml(info, t().saldoZerar(saldoHtml(saldo), hora(calc.zerar, Math.ceil)));
   }
+  $("btnSaida").disabled = !trabalho;
   poe($("btnSaida"), calc.saiuTexto ? t().saiAs(horaTxt(calc.saiuTexto)) : t().registrarSaida);
 
   desenharLinha(desde, ms);
@@ -743,7 +769,7 @@ let faviconPasso = -1;
 function desenharFavicon(p) {
   const fixo = cfg().iconeAba;
   if (fixo !== "dinamico") p = fixo === "cheio" ? 1 : 0;
-  const passo = Math.min(20, Math.floor(p * 20));
+  const passo = Math.max(0, Math.min(20, Math.floor(p * 20)));
   if (passo === faviconPasso) return;
   faviconPasso = passo;
   const r = 12;
@@ -777,7 +803,9 @@ function tique() {
     preencherCampos();
     registrarHoje();
     recalcular();
-  } else if (agora.getMinutes() !== calc.minuto) {
+    if (tela === "historico") renderHistorico();
+    else if (tela === "estatisticas") renderEstatisticas();
+  } else if (Math.floor(agora.getTime() / MINUTO) !== calc.minuto) {
     recalcular();
   }
   desenharSegundo(agora);
@@ -831,7 +859,9 @@ $("btnAviso").addEventListener("click", async () => {
   }
   mudarCampos({ alertas: String(ligar) });
   armarAviso();
-  toast(ligar && calc.saida != null ? t().avisoLigadoPara(hora(calc.saida, Math.ceil)) : ligar ? t().avisoLigado : t().avisoDesligado);
+  const agendado = ligar && calc.tipo === "trabalho" && calc.saida != null && calc.saiu == null
+    && calc.saida - desdeMeiaNoite(new Date()) >= -2 * MINUTO;
+  toast(agendado ? t().avisoLigadoPara(hora(calc.saida, Math.ceil)) : ligar ? t().avisoLigado : t().avisoDesligado);
 });
 
 // ------------------------------------------------------------------ aviso na tela
@@ -890,6 +920,8 @@ function descreverCambio() {
 $("btnAjustes").addEventListener("click", () => {
   const c = { ...PADRAO, ...dados.campos, idioma: T.codigo, moedaBolsa: cfg().moedaBolsa, moeda: cfg().moedaPedida };
   for (const id of CAMPOS_AJUSTES) $(id).value = c[id];
+  $("horasSemana").removeAttribute("aria-invalid");
+  $("salario").removeAttribute("aria-invalid");
   descreverCambio();
   desenharExtras();
   $("ajustes").showModal();
@@ -898,9 +930,17 @@ $("btnAjustes").addEventListener("click", () => {
 });
 for (const id of CAMPOS_AJUSTES) {
   $(id).addEventListener("input", () => {
-    const mudancas = { [id]: $(id).value };
-    if (id === "salario" && dados.campos.salario != null) {
-      mudancas.bolsasAte = fecharBolsa(dados.campos.bolsasAte, dados.campos.salario, new Date());
+    const val = $(id).value;
+    if (id === "horasSemana" || id === "salario") {
+      const max = id === "horasSemana" ? 1000 : 1e12;
+      const ok = val === "" || (val.trim() !== "" && Number(val) >= 0 && Number(val) <= max);
+      $(id).setAttribute("aria-invalid", String(!ok));
+      if (!ok) return;
+    }
+    const mudancas = { [id]: val };
+    const hoje = new Date();
+    if (id === "salario" && inicio(dados.registro, hoje).slice(0, 7) < chaveDia(hoje).slice(0, 7)) {
+      mudancas.bolsasAte = fecharBolsa(dados.campos.bolsasAte, dados.campos.salario ?? PADRAO.salario, hoje);
     }
     mudarCampos(mudancas);
     if (id === "horasSemana") registrarHoje();
@@ -909,9 +949,6 @@ for (const id of CAMPOS_AJUSTES) {
       descreverCambio();
     }
     aoMudarDeFora();
-    aplicarTema();
-    recalcular();
-    desenharSegundo(new Date());
   });
 }
 
@@ -927,7 +964,7 @@ function linhaExtra(e = { data: "", nome: "", tipo: "feriado" }) {
   const opcao = (v, rotulo) => `<option value="${v}"${e.tipo === v ? " selected" : ""}>${esc(rotulo)}</option>`;
   const x = t();
   return `<div class="extra">`
-    + `<input type="date" data-x="data" value="${esc(valor)}" aria-label="${esc(x.data)}">`
+    + `<input type="date" data-x="data" min="2020-01-01" max="2099-12-31" value="${esc(valor)}" aria-label="${esc(x.data)}">`
     + `<label><input type="checkbox" data-x="todoAno"${todoAno ? " checked" : ""}> ${esc(x.todoAno)}</label>`
     + `<span class="quebra"></span>`
     + `<input type="text" data-x="nome" value="${esc(e.nome)}" placeholder="${esc(x.nome)}" aria-label="${esc(x.nome)}" autocomplete="off">`
@@ -945,10 +982,16 @@ function guardarExtras() {
   const lista = [...$("extras").querySelectorAll(".extra")].map(linha => {
     const campo = x => linha.querySelector(`[data-x="${x}"]`);
     const data = campo("data").value;
-    if (!data) return null;
-    return { data: campo("todoAno").checked ? data.slice(5) : data, nome: campo("nome").value.trim(), tipo: campo("tipo").value };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return null;
+    return { data: campo("todoAno").checked ? data.slice(-5) : data, nome: campo("nome").value.trim(), tipo: campo("tipo").value };
   }).filter(Boolean);
   mudarCampos({ feriadosExtras: JSON.stringify(lista) });
+  const hoje = new Date();
+  const k = chaveDia(hoje);
+  const atual = vivo(dados.registro[k]);
+  if (cfg().cal.feriado(hoje) && atual && tipoDe(atual) === "trabalho" && !atual.saida && atual.entrada === cfg().entrada) {
+    apagarDia(k);
+  }
   registrarHoje();
   aoMudarDeFora();
 }
@@ -1008,6 +1051,9 @@ $("backupData").addEventListener("change", async e => {
     const r = await fetch(`/dados/backups/${k}`, { cache: "no-store" });
     if (!r.ok) throw new Error(r.status);
     const copia = await r.json();
+    if (!copia || typeof copia !== "object" || Array.isArray(copia) || !copia.registro || typeof copia.registro !== "object" || Array.isArray(copia.registro)) {
+      throw new Error("backup inválido");
+    }
     if (e.target.value !== k) return; // trocou de dia enquanto lia
     const { mudados } = restaurar(dados, copia);
     if (!mudados.length) return limparBackup(t().backupIgual);
@@ -1019,19 +1065,22 @@ $("backupData").addEventListener("change", async e => {
   }
 });
 
-$("btnRestaurar").addEventListener("click", () => {
+$("btnRestaurar").addEventListener("click", async () => {
   if (!backupEscolhido) return;
   const { k, copia } = backupEscolhido;
+  limparBackup();
+  $("ajustes").close();
+  await sincronizar();
   const antes = dados;
-  const { dados: novos, mudados } = restaurar(dados, copia);
+  const agora = Date.now();
+  const { dados: novos, mudados } = restaurar(antes, copia, agora);
   dados = novos;
   salvar();
-  $("ajustes").close();
   aoMudarDeFora();
   toast(t().restaurado(nomeDia(k), mudados.length), {
     rotulo: t().desfazer,
     fazer: () => {
-      dados = restaurar(dados, antes).dados;
+      dados = { ...dados, ...mesclar(dados, restaurar(novos, antes, agora + 1).dados).dados };
       salvar();
       aoMudarDeFora();
     },
@@ -1170,10 +1219,10 @@ function linhaDia({ k, reg, feriado }, hoje, agora, c) {
   const x = t();
   return `<tr data-dia="${k}" class="${classe}"><th scope="row">${esc(nome)}</th>`
     + `<td>${selectTipo(tipo, nome, false)}</td>`
-    + campoHist("entrada", "time", r.entrada, bloqueado, x.chegadaEm(nome))
-    + campoHist("almoco", "time", r.almoco, bloqueado, x.almocoEm(nome))
-    + campoHist("almocoHoras", "text", duracao(r.almocoHoras), bloqueado, x.duracaoAlmocoEm(nome))
-    + campoHist("saida", "time", r.saida, bloqueado, x.saidaEm(nome), saidaAntes(reg))
+    + campoHist("entrada", "time", trabalho ? r.entrada : "", bloqueado, x.chegadaEm(nome))
+    + campoHist("almoco", "time", trabalho ? r.almoco : "", bloqueado, x.almocoEm(nome))
+    + campoHist("almocoHoras", "text", trabalho ? duracao(r.almocoHoras ?? c.almocoHoras) : "", bloqueado, x.duracaoAlmocoEm(nome))
+    + campoHist("saida", "time", trabalho ? r.saida : "", bloqueado, x.saidaEm(nome), saidaAntes(reg))
     + `<td class="trab">${trab}</td><td>${valeu}</td><td>${porHora}</td>`
     + `<td class="acao">${reg ? `<button class="x" data-apagar aria-label="${esc(x.apagarRegistro(nome))}" title="${esc(x.apagar)}">×</button>` : ""}</td></tr>`;
 }
@@ -1218,11 +1267,14 @@ function renderHistorico() {
   for (let d = new Date(ano, mes, 1); d.getMonth() === mes && d <= agora; d = somaDias(d, 1)) {
     if (d >= primeiro && util(d, dados.registro, cal)) uteis++;
   }
+  const mesAtual = ano === agora.getFullYear() && mes === agora.getMonth();
   const partes = [
     t().resumoMes(H(tot.trabalhado), H(tot.meta), saldoHtml(tot.saldo)),
-    t().resumoValeram(uteis, `<span class="num">${grana(uteis * valorDia(mesVisto, c.bolsa(mesVisto), dados.registro, cal))}</span>`),
+    ...(mesVisto <= primeiroDoMes(agora)
+      ? [t().resumoValeram(uteis, `<span class="num">${grana(uteis * valorDia(mesVisto, c.bolsa(mesVisto), dados.registro, cal))}</span>`, mesAtual)]
+      : []),
   ];
-  if (ano === agora.getFullYear() && mes === agora.getMonth()) {
+  if (mesAtual) {
     partes.push(t().resumoSemana(saldoHtml(saldo)));
     if (previsao(calc?.projecao)) partes.push(t().resumoFecha(saldoHtml(calc.projecao.fim)));
   }
@@ -1264,7 +1316,7 @@ $("linhas").addEventListener("focusout", () => {
   if (!redesenharAoSair) return;
   redesenharAoSair = false;
   // Depois do foco chegar no próximo campo, para o renderHistorico devolvê-lo
-  setTimeout(renderHistorico);
+  setTimeout(() => { if (tela === "historico") renderHistorico(); });
 });
 
 $("linhas").addEventListener("click", e => {
@@ -1304,7 +1356,7 @@ function montarRelatorio() {
   const titulo = fmtData(mesVisto, T.locale, { month: "long", year: "numeric" });
   const corpo = linhas.map(l => {
     const d = deChave(l.k);
-    const almoco = l.almoco ? `${horaTxt(l.almoco)}–${hora(emMs(l.almoco) + l.almocoHoras * HORA)}` : "";
+    const almoco = l.almoco && l.almocoHoras > 0 ? `${horaTxt(l.almoco)}–${hora(emMs(l.almoco) + l.almocoHoras * HORA)}` : "";
     const fora = l.tipo !== "trabalho" ? ' class="fora"' : "";
     return `<tr${fora}><td>${dm(d)}</td><td>${esc(diaSem(d))}</td><td>${esc(l.feriado ?? nomeTipo(l.tipo))}</td>`
       + `<td>${horaTxt(l.entrada)}</td><td>${almoco}</td><td>${horaTxt(l.saida)}</td><td>${l.trabalhado != null ? H(l.trabalhado) : ""}</td></tr>`;
@@ -1383,7 +1435,7 @@ function renderEstatisticas() {
   const de = mesStats && !antes ? mesStats : primeiro;
   const atual = !mesStats || mesStats >= primeiroDoMes(agora);
   const fim = atual ? agora : new Date(mesStats.getFullYear(), mesStats.getMonth() + 1, 0);
-  const r = resumoPeriodo(dados.registro, chaveDia(de), fim, c.bolsa, metaPadrao, cal);
+  const r = resumoPeriodo(dados.registro, chaveDia(de), fim, c.bolsa, metaPadrao, cal, atual);
 
   const x = t();
   const kpi = (rotulo, valor, sub) => `<div class="card kpi"><span class="rotulo">${rotulo}</span><strong>${valor}</strong><span>${sub}</span></div>`;
@@ -1422,6 +1474,11 @@ for (const botao of document.querySelectorAll("[data-tabela]")) {
     botao.textContent = mostrarTabela ? t().verGrafico : t().verTabela;
     fig.querySelector(".area").hidden = mostrarTabela;
     fig.querySelector(".tabela-graf").hidden = !mostrarTabela;
+    if (!mostrarTabela) {
+      const area = fig.querySelector(".area");
+      const svg = area.querySelector("svg");
+      if (svg && Number(svg.getAttribute("width")) !== Math.max(280, area.clientWidth)) renderEstatisticas();
+    }
   });
 }
 

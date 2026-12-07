@@ -12,6 +12,7 @@ let T, t, H, S, hora, dm, nomeDoDia;
 // `dias` são os dias fechados, para o gráfico do expediente; `ateHoje`: o
 // período chega a hoje, então a última semana ainda não terminou
 export function desenharGraficos(formatos, barras, verDias, dias, resumo, ateHoje) {
+  esconderDica();
   ({ T, t, H, S, hora, dm, nomeDoDia } = formatos);
   const x = t();
   // Os textos de cada unidade, com os mesmos campos nos dois lados
@@ -61,6 +62,13 @@ function colunaPath(x, y, w, h, r = 4) {
   return `M${x},${y + h}V${y + r}A${r},${r} 0 0 1 ${x + r},${y}H${x + w - r}A${r},${r} 0 0 1 ${x + w},${y + r}V${y + h}Z`;
 }
 
+function larguraArea(fig) {
+  const area = fig.querySelector(".area");
+  if (area.clientWidth) return Math.max(280, area.clientWidth);
+  const cs = getComputedStyle(fig);
+  return Math.max(280, fig.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
+}
+
 function montarFigura(id, desenho, tabela) {
   const fig = $(id);
   const area = fig.querySelector(".area");
@@ -87,9 +95,9 @@ function graficoHoras(barras, U) {
     cab: [U.col, t().colTrabalhado, t().colMeta, t().colSaldo],
     linhas: barras.map(b => [U.rot(b), H(b.ms), H(b.meta), S(b.saldo)]),
   };
-  if (!barras.length) return montarFigura("gHoras", null, tabela);
+  if (!barras.some(b => b.ms || b.meta)) return montarFigura("gHoras", null, { cab: tabela.cab, linhas: [] });
   const aberta = i => U.ultimaAberta && i === barras.length - 1;
-  const L = Math.max(280, fig.querySelector(".area").clientWidth || fig.clientWidth - 48);
+  const L = larguraArea(fig);
   const A = 220;
   const m = { t: 10, r: 8, b: 28, l: 46 };
   const w = L - m.l - m.r;
@@ -113,7 +121,7 @@ function graficoHoras(barras, U) {
     if (mostraRotulo(i, barras.length, banda)) g += `<text class="eixo" x="${cx}" y="${A - 6}" text-anchor="middle">${dm(b.data)}</text>`;
   });
   barras.forEach((b, i) => {
-    g += `<rect class="alvo" data-i="${i}" tabindex="0" x="${m.l + banda * i}" y="${m.t}" width="${banda}" height="${h}" aria-label="${esc(t().barraAria(U.titulo(U.rot(b)), H(b.ms), H(b.meta)))}"/>`;
+    g += `<rect class="alvo" data-i="${i}" tabindex="${i === barras.length - 1 ? 0 : -1}" x="${m.l + banda * i}" y="${m.t}" width="${banda}" height="${h}" aria-label="${esc(t().barraAria(U.titulo(U.rot(b)), H(b.ms), H(b.meta)))}"/>`;
   });
   const area = montarFigura("gHoras", `${svgAbre(L, A, U.graf)}${g}</svg>`, tabela);
   ligarDicas(area, i => {
@@ -133,8 +141,8 @@ function graficoSaldo(barras, U) {
     cab: [U.colAte, U.colSaldo, t().colAcumulado],
     linhas: barras.map((b, i) => [U.rot(b), S(b.saldo), S(acum[i] * HORA)]),
   };
-  if (!barras.length) return montarFigura("gSaldo", null, tabela);
-  const L = Math.max(280, fig.querySelector(".area").clientWidth || fig.clientWidth - 48);
+  if (!barras.some(b => b.ms || b.meta)) return montarFigura("gSaldo", null, { cab: tabela.cab, linhas: [] });
+  const L = larguraArea(fig);
   const A = 220;
   const m = { t: 14, r: 68, b: 28, l: 56 };
   const w = L - m.l - m.r;
@@ -179,7 +187,7 @@ function graficoSaldo(barras, U) {
     g += `<g class="foco" data-i="${i}"><line x1="${x(i)}" x2="${x(i)}" y1="${m.t}" y2="${m.t + h}"/><circle class="ponto${cai(i) ? " queda" : ""}" cx="${x(i)}" cy="${y(v)}" r="5"/></g>`;
   });
   barras.forEach((b, i) => {
-    g += `<rect class="alvo" data-i="${i}" tabindex="0" x="${m.l + banda * i}" y="${m.t}" width="${banda}" height="${h}" aria-label="${esc(`${U.ate(U.rot(b))}: ${S(acum[i] * HORA)}`)}"/>`;
+    g += `<rect class="alvo" data-i="${i}" tabindex="${i === barras.length - 1 ? 0 : -1}" x="${m.l + banda * i}" y="${m.t}" width="${banda}" height="${h}" aria-label="${esc(`${U.ate(U.rot(b))}: ${S(acum[i] * HORA)}`)}"/>`;
   });
   const area = montarFigura("gSaldo", `${svgAbre(L, A, U.grafSaldo)}${g}</svg>`, tabela);
   ligarDicas(area, i => ({
@@ -196,9 +204,10 @@ function graficoExpediente(dias, resumo) {
       d.almoco ? `${hora(d.almoco.ini)}–${hora(d.almoco.fim)}` : "—", hora(d.saida), H(d.ms)]),
   };
   if (!dias.length) return montarFigura("gExpediente", null, tabela);
-  const L = Math.max(280, fig.querySelector(".area").clientWidth || fig.clientWidth - 48);
+  const L = larguraArea(fig);
   const A = 300;
-  const m = { t: 10, r: 134, b: 28, l: 48 };
+  const estreito = L < 460;
+  const m = { t: 10, r: estreito ? 116 : T.codigo === "en" ? 178 : 138, b: 28, l: 48 };
   const w = L - m.l - m.r;
   const h = A - m.t - m.b;
   // De 06h embaixo a 24h em cima; só desce se algum dia começou mais cedo
@@ -226,12 +235,19 @@ function graficoExpediente(dias, resumo) {
     }
     if (mostraRotulo(i, dias.length, banda)) g += `<text class="eixo" x="${cx}" y="${A - 6}" text-anchor="middle">${dm(deChave(d.k))}</text>`;
   });
-  for (const [t, rot] of [[resumo.chegada, T.t.chegadaMediaRot], [resumo.saida, T.t.saidaMediaRot]]) {
+  const perto = Math.abs(y(resumo.chegada) - y(resumo.saida)) < (estreito ? 28 : 16);
+  const dist = estreito ? 14 : 8;
+  for (const [t, rot, off] of [[resumo.chegada, T.t.chegadaMediaRot, perto ? dist : 0], [resumo.saida, T.t.saidaMediaRot, perto ? -dist : 0]]) {
+    const xRot = L - m.r + 8;
+    const yRot = Math.min(m.t + h - 8, Math.max(m.t + 8, y(t) + off));
+    const rotulo = estreito
+      ? `<tspan x="${xRot}" dy="-0.15em">${esc(rot)}</tspan><tspan x="${xRot}" dy="1.15em">${esc(hora(t))}</tspan>`
+      : `${esc(rot)} ${esc(hora(t))}`;
     g += `<line class="ref" x1="${m.l}" x2="${L - m.r + 4}" y1="${y(t)}" y2="${y(t)}"/>`
-      + `<text class="ref-rot" x="${L - m.r + 8}" y="${y(t)}" dy="0.32em">${esc(rot)} ${hora(t)}</text>`;
+      + `<text class="ref-rot" x="${xRot}" y="${yRot}" dy="0.32em">${rotulo}</text>`;
   }
   dias.forEach((d, i) => {
-    g += `<rect class="alvo" data-i="${i}" tabindex="0" x="${m.l + banda * i}" y="${m.t}" width="${banda}" height="${h}" aria-label="${esc(tabela.linhas[i].join(", "))}"/>`;
+    g += `<rect class="alvo" data-i="${i}" tabindex="${i === dias.length - 1 ? 0 : -1}" x="${m.l + banda * i}" y="${m.t}" width="${banda}" height="${h}" aria-label="${esc(tabela.linhas[i].join(", "))}"/>`;
   });
   const area = montarFigura("gExpediente", `${svgAbre(L, A, t().grafExpedienteAria)}${g}</svg>`, tabela);
   ligarDicas(area, i => {
@@ -244,10 +260,14 @@ function graficoExpediente(dias, resumo) {
 // e o teclado (Tab) mostra o mesmo que o mouse. Os ouvintes entram uma vez
 // por gráfico; cada redesenho só troca o conteúdo.
 const conteudoDaDica = new WeakMap();
+let dicaAtiva = null;
 function ligarDicas(area, conteudo) {
-  const primeiraVez = !conteudoDaDica.has(area);
-  conteudoDaDica.set(area, conteudo);
-  if (!primeiraVez) return;
+  const existente = conteudoDaDica.get(area);
+  if (existente) {
+    existente.sair();
+    existente.conteudo = conteudo;
+    return;
+  }
   let atual = null;
   const marcar = (i, sim) => {
     for (const e of area.querySelectorAll(`[data-i="${i}"]:not(.alvo)`)) e.classList.toggle("ativo", sim);
@@ -255,8 +275,11 @@ function ligarDicas(area, conteudo) {
   const sair = () => {
     if (atual != null) marcar(atual, false);
     atual = null;
-    esconderDica();
+    if (dicaAtiva === sair) dicaAtiva = null;
+    $("dica").hidden = true;
   };
+  const estado = { conteudo, sair };
+  conteudoDaDica.set(area, estado);
   const entrar = e => {
     const alvo = e.target;
     if (!alvo.classList?.contains("alvo")) return;
@@ -264,8 +287,9 @@ function ligarDicas(area, conteudo) {
     if (atual === i) return;
     sair();
     atual = i;
+    dicaAtiva = sair;
     marcar(i, true);
-    const { titulo, linhas } = conteudoDaDica.get(area)(i);
+    const { titulo, linhas } = estado.conteudo(i);
     const dica = $("dica");
     const cab = document.createElement("div");
     cab.className = "titulo";
@@ -290,8 +314,27 @@ function ligarDicas(area, conteudo) {
   area.addEventListener("focusin", entrar);
   area.addEventListener("pointerleave", sair);
   area.addEventListener("focusout", sair);
+  area.addEventListener("keydown", e => {
+    const alvo = e.target;
+    if (!alvo.classList?.contains("alvo")) return;
+    const alvos = [...area.querySelectorAll(".alvo")];
+    const i = alvos.indexOf(alvo);
+    if (i < 0) return;
+    let proximo = null;
+    if (e.key === "ArrowLeft") proximo = Math.max(0, i - 1);
+    else if (e.key === "ArrowRight") proximo = Math.min(alvos.length - 1, i + 1);
+    else if (e.key === "Home") proximo = 0;
+    else if (e.key === "End") proximo = alvos.length - 1;
+    if (proximo === null || proximo === i) return;
+    e.preventDefault();
+    alvo.setAttribute("tabindex", "-1");
+    alvos[proximo].setAttribute("tabindex", "0");
+    alvos[proximo].focus();
+  });
 }
 
 export function esconderDica() {
+  dicaAtiva?.();
   $("dica").hidden = true;
 }
+addEventListener("scroll", esconderDica, { passive: true });
