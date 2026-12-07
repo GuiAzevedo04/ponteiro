@@ -4,9 +4,9 @@
 mês, num relance.** Controle de ponto pessoal para quem tem meta semanal de
 horas e bolsa ou salário mensal — local, sem conta e sem nuvem.
 
-![Tela Hoje no tema escuro: 11:52:42 trabalhadas, chegada às 03:00, "Posso sair às 05:00", R$ 50.000.000,00 feitos hoje e R$ 900.000.000,00 no mês](.github/tela-hoje.png)
+<img src=".github/tela-hoje.png" width="640" alt="Tela Hoje (tema escuro, português, BRL, dados fictícios): 04:37:18 trabalhadas, chegada às 08:30, Posso sair às 15:30, R$ 115,54 feitos hoje e R$ 2.665,54 no mês">
 
-<sub>Dados fictícios e exagerados de propósito: ninguém chega às 3 da manhã nem ganha R$ 50 milhões por dia. Ainda.</sub>
+<sub>Exemplo com dados fictícios (30h/semana, bolsa de R$ 3.000,00).</sub>
 
 ## O que faz
 
@@ -32,17 +32,19 @@ horas e bolsa ou salário mensal — local, sem conta e sem nuvem.
 
 ## Telas
 
-**Histórico**: cada dia editável com tipo, almoço, valor do dia, valor da hora e saldo semanal.
+Todas as capturas abaixo usam dados fictícios de exemplo para mostrar temas, idiomas e moedas diferentes.
 
-![Histórico no tema claro: dias de outubro com chegada, almoço, saída, horas trabalhadas, valor do dia e valor da hora, semanas de férias no meio](.github/tela-historico.png)
+**Histórico** *(tema claro · português · BRL)*: dias editáveis com tipo, almoço, feriados, férias, valor do dia, valor da hora e saldo semanal.
 
-**Estatísticas**: médias do período, horas contra a meta, saldo acumulado e expediente dia a dia.
+<img src=".github/tela-historico.png" width="640" alt="Histórico (tema claro, português, BRL, dados fictícios): dias de outubro com chegada, almoço, saída, feriados, férias, R$ 150,00 por dia e saldo semanal">
 
-![Estatísticas no tema escuro: média de 17h50 por dia, saldo de +626h45, expediente médio 03:22–23:18 e gráficos de barras, linha com trecho negativo em vermelho e expediente dia a dia](.github/tela-estatisticas.png)
+**Estatísticas** *(tema escuro · inglês · USD)*: médias do período, horas contra a meta, saldo acumulado e expediente dia a dia com conversão para dólar.
 
-**Ajustes**: meta semanal, bolsa, moedas, idioma, tema, cores, ícone da aba, feriados extras, backups e exportação/importação.
+<img src=".github/tela-estatisticas.png" width="640" alt="Estatísticas (tema escuro, inglês, USD, dados fictícios): média de 6h 01m por dia, saldo de +1h 15m, expediente médio 8:29 AM–3:46 PM, valor da hora $4.64 e gráficos com queda em vermelho">
 
-![Ajustes no tema escuro: 10 horas por semana, bolsa de 1000000000, ícone da aba, feriados extras como Dia da Mentira, backups e exportação/importação](.github/tela-ajustes.png)
+**Ajustes** *(tema claro · conversão BRL → USD)*: meta semanal, bolsa com cotação diária, idioma, tema, cores, ícone da aba, feriados extras, backups e exportação/importação.
+
+<img src=".github/tela-ajustes.png" width="380" alt="Ajustes (tema claro, português, conversão BRL para USD, dados fictícios): 30h por semana, bolsa de 3000, cotação 1 BRL = 0,1818 USD, ícone da aba, feriados extras, backups e exportação/importação">
 
 ## Escopo
 
