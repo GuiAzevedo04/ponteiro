@@ -32,19 +32,23 @@ horas e bolsa ou salário mensal — local, sem conta e sem nuvem.
 
 ## Telas
 
-Todas as capturas abaixo usam dados fictícios de exemplo para mostrar temas, idiomas e moedas diferentes.
-
 **Histórico** *(tema claro · português · BRL)*: dias editáveis com tipo, almoço, feriados, férias, valor do dia, valor da hora e saldo semanal.
 
 <img src=".github/tela-historico.png" width="640" alt="Histórico (tema claro, português, BRL, dados fictícios): dias de outubro com chegada, almoço, saída, feriados, férias, R$ 150,00 por dia e saldo semanal">
+
+<sub>Exemplo com dados fictícios (outubro com feriados e férias simuladas).</sub>
 
 **Estatísticas** *(tema escuro · inglês · USD)*: médias do período, horas contra a meta, saldo acumulado e expediente dia a dia com conversão para dólar.
 
 <img src=".github/tela-estatisticas.png" width="640" alt="Estatísticas (tema escuro, inglês, USD, dados fictícios): média de 6h 01m por dia, saldo de +1h 15m, expediente médio 8:29 AM–3:46 PM, valor da hora $4.64 e gráficos com queda em vermelho">
 
+<sub>Exemplo com dados fictícios (mesmos registros convertidos para USD).</sub>
+
 **Ajustes** *(tema claro · conversão BRL → USD)*: meta semanal, bolsa com cotação diária, idioma, tema, cores, ícone da aba, feriados extras, backups e exportação/importação.
 
 <img src=".github/tela-ajustes.png" width="380" alt="Ajustes (tema claro, português, conversão BRL para USD, dados fictícios): 30h por semana, bolsa de 3000, cotação 1 BRL = 0,1818 USD, ícone da aba, feriados extras, backups e exportação/importação">
+
+<sub>Exemplo com dados fictícios (Fulano de Tal (exemplo), bolsa e feriados simulados).</sub>
 
 ## Escopo
 
