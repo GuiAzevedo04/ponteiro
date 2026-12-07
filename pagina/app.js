@@ -72,7 +72,10 @@ function traduzirPagina() {
     poe(b, b.closest("figure").classList.contains("em-tabela") ? x.verGrafico : x.verTabela);
   }
   opcoesAjustes();
-  if ($("ajustes").open) desenharExtras();
+  if ($("ajustes").open) {
+    desenharExtras();
+    descreverCambio();
+  }
   document.documentElement.classList.remove("traduzindo");
 }
 
