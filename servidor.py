@@ -11,9 +11,9 @@ if sys.version_info < (3, 8):
 
 import http.client
 import json
+import math
 import os
 import re
-import shutil
 import tempfile
 import threading
 import time
@@ -74,19 +74,33 @@ SEGURANCA = {
 }
 
 
+def _sem_nan(s):
+    raise ValueError(f"JSON inválido: {s}")
+
+
+def _eh_num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
 def buscar_cambio(url=CAMBIO_URL):
     """As cotações do dia, ou None se a internet ou o serviço falharem."""
     try:
         with urlopen(url, timeout=5) as r:
-            bruto = json.loads(r.read())
-        if bruto.get("result") != "success":
+            bruto = json.loads(r.read(512 * 1024), parse_constant=_sem_nan)
+        if not isinstance(bruto, dict) or bruto.get("result") != "success":
             return None
-        taxas = {k: v for k, v in bruto["rates"].items()
-                 if isinstance(k, str) and isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0}
+        base = bruto.get("base_code")
+        ult = bruto.get("time_last_update_unix")
+        prox = bruto.get("time_next_update_unix")
+        if not isinstance(base, str) or not _eh_num(ult) or not _eh_num(prox):
+            return None
+        taxas = {k: v for k, v in bruto["rates"].items() if isinstance(k, str) and _eh_num(v) and v > 0}
+        if not taxas:
+            return None
         return {
-            "data": datetime.fromtimestamp(bruto["time_last_update_unix"], timezone.utc).date().isoformat(),
-            "proxima": int(bruto["time_next_update_unix"]),
-            "base": bruto["base_code"],
+            "data": datetime.fromtimestamp(ult, timezone.utc).date().isoformat(),
+            "proxima": int(prox),
+            "base": base,
             "taxas": taxas,
         }
     except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, AttributeError, OverflowError):
@@ -128,7 +142,13 @@ class Servidor(ThreadingHTTPServer):
         chave = (st.st_ino, st.st_mtime_ns, st.st_size)
         if self._cache[0] != chave:
             corpo = self.arquivo.read_bytes()
-            self._cache = (chave, corpo, json.loads(corpo).get("versao", 0))
+            lido = json.loads(corpo, parse_constant=_sem_nan)
+            if not isinstance(lido, dict):
+                raise ValueError("registro.json inválido")
+            versao = lido.get("versao", 0)
+            if not isinstance(versao, int) or isinstance(versao, bool):
+                raise ValueError("versao inválida")
+            self._cache = (chave, corpo, versao)
         return self._cache[1], self._cache[2]
 
     def cambio(self):
@@ -138,10 +158,13 @@ class Servidor(ThreadingHTTPServer):
         """
         with self.trava_cambio:
             try:
-                atual = json.loads(self.arquivo_cambio.read_text(encoding="utf-8"))
+                atual = json.loads(self.arquivo_cambio.read_text(encoding="utf-8"), parse_constant=_sem_nan)
             except (OSError, ValueError):
                 atual = None
-            vencido = not isinstance(atual, dict) or time.time() >= atual.get("proxima", 0)
+            if not isinstance(atual, dict) or not isinstance(atual.get("taxas"), dict):
+                atual = None
+            proxima = atual.get("proxima", 0) if atual else 0
+            vencido = atual is None or not _eh_num(proxima) or time.time() >= proxima
             if vencido and time.time() - self._tentou_cambio >= CAMBIO_ESPERA:
                 self._tentou_cambio = time.time()
                 novo = buscar_cambio()
@@ -149,9 +172,9 @@ class Servidor(ThreadingHTTPServer):
                     fd, tmp = tempfile.mkstemp(dir=self.dados, prefix=".cambio-", suffix=".tmp")
                     try:
                         with os.fdopen(fd, "w", encoding="utf-8") as f:
-                            json.dump(novo, f)
+                            json.dump(novo, f, allow_nan=False)
                         os.replace(tmp, self.arquivo_cambio)
-                    except OSError:
+                    except (OSError, ValueError):
                         Path(tmp).unlink(missing_ok=True)
                     atual = novo
             return atual if isinstance(atual, dict) else None
@@ -163,7 +186,7 @@ class Servidor(ThreadingHTTPServer):
         fd, tmp = tempfile.mkstemp(dir=self.dados, prefix=".registro-", suffix=".tmp")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(dados, f, ensure_ascii=False, indent=2)
+                json.dump(dados, f, ensure_ascii=False, indent=2, allow_nan=False)
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(tmp, self.arquivo)
@@ -183,7 +206,16 @@ class Servidor(ThreadingHTTPServer):
         if destino.exists() or not self.arquivo.exists():
             return
         self.backups.mkdir(exist_ok=True)
-        shutil.copy2(self.arquivo, destino)
+        fd, tmp = tempfile.mkstemp(dir=self.backups, prefix=".backup-", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(self.arquivo.read_bytes())
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, destino)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
         limite = (date.today() - timedelta(days=MANTER_DIAS)).isoformat()
         for velho in self.backups.glob("registro-????-??-??.json"):
             if velho.name[9:19] < limite:
@@ -205,16 +237,26 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Cache-Control", "no-cache")
         super().end_headers()
 
-    def permitido(self):
+    def permitido(self, caminho):
         """Barra outros sites e DNS rebinding; sem CORS, ninguém de fora lê a resposta."""
         if self.headers.get("Host") not in self.server.hosts:
             self.send_error(421, "Host desconhecido")
             return False
         origem = self.headers.get("Origin")
-        site = self.headers.get("Sec-Fetch-Site")
-        if (origem and origem not in self.server.origens) or (site and site not in ("same-origin", "none")):
+        if origem and origem not in self.server.origens:
             self.send_error(403, "Só a própria página pode usar /dados")
             return False
+        site = self.headers.get("Sec-Fetch-Site")
+        if site and site not in ("same-origin", "none"):
+            navegacao = (
+                self.command in ("GET", "HEAD")
+                and not caminho.startswith("/dados")
+                and self.headers.get("Sec-Fetch-Mode") == "navigate"
+                and self.headers.get("Sec-Fetch-Dest") == "document"
+            )
+            if not navegacao:
+                self.send_error(403, "Só a própria página pode usar /dados")
+                return False
         return True
 
     def do_GET(self):
@@ -224,18 +266,22 @@ class Handler(SimpleHTTPRequestHandler):
         self.servir(cabecalho_apenas=True)
 
     def servir(self, cabecalho_apenas):
-        if not self.permitido():
-            return
         caminho = urlsplit(self.path).path
+        if not self.permitido(caminho):
+            return
         if caminho == "/dados":
-            with self.server.trava:
-                corpo, versao = self.server.ler_bruto()
+            try:
+                with self.server.trava:
+                    corpo, versao = self.server.ler_bruto()
+            except (OSError, ValueError):
+                traceback.print_exc()
+                return self.send_error(500, "registro.json inválido")
             return self.responder_dados(200, corpo, versao, cabecalho_apenas)
         if caminho == "/dados/cambio":
             cambio = self.server.cambio()
             if cambio is None:
                 return self.send_error(503, "Sem cotação: o servidor não alcançou a internet")
-            return self.responder_dados(200, json.dumps(cambio).encode(), None, cabecalho_apenas)
+            return self.responder_dados(200, json.dumps(cambio, allow_nan=False).encode(), None, cabecalho_apenas)
         if caminho == "/dados/backups":
             datas = sorted((p.name[9:19] for p in self.server.backups.glob("registro-????-??-??.json")), reverse=True)
             return self.responder_dados(200, json.dumps(datas).encode(), None, cabecalho_apenas)
@@ -264,9 +310,10 @@ class Handler(SimpleHTTPRequestHandler):
             self.wfile.write(corpo)
 
     def do_PUT(self):
-        if not self.permitido():
+        caminho = urlsplit(self.path).path
+        if not self.permitido(caminho):
             return
-        if urlsplit(self.path).path != "/dados":
+        if caminho != "/dados":
             return self.send_error(404)
         if self.headers.get_content_type() != "application/json":
             return self.send_error(415, "Esperava application/json")
@@ -280,7 +327,7 @@ class Handler(SimpleHTTPRequestHandler):
         if tamanho > LIMITE_CORPO:
             return self.send_error(413)
         try:
-            dados = json.loads(self.rfile.read(tamanho))
+            dados = json.loads(self.rfile.read(tamanho), parse_constant=_sem_nan)
             if not isinstance(dados, dict) or not isinstance(dados.get("registro"), dict):
                 raise ValueError
         except ValueError:
@@ -293,13 +340,17 @@ class Handler(SimpleHTTPRequestHandler):
         if not esperado:
             return self.send_error(428, "Falta If-Match")
         with self.server.trava:
-            corpo, versao = self.server.ler_bruto()
+            try:
+                corpo, versao = self.server.ler_bruto()
+            except (OSError, ValueError):
+                traceback.print_exc()
+                return self.send_error(500, "registro.json inválido")
             if esperado != f'"{versao}"':
                 return self.responder_dados(409, corpo, versao)
             dados["versao"] = versao + 1
             try:
                 self.server.gravar(dados)
-            except OSError:
+            except (OSError, ValueError):
                 # Disco cheio, arquivo preso: a página guarda a mudança e tenta de novo
                 traceback.print_exc()
                 return self.send_error(500, "Não deu para gravar registro.json")
