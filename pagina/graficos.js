@@ -122,12 +122,13 @@ function graficoHoras(barras, U) {
   const h = A - m.t - m.b;
   const max = Math.max(1, ...barras.map(b => Math.max(b.ms, b.meta) / HORA));
   const passo = passoHoras(0, max, h);
-  const topo = Math.ceil(max / passo - 1e-9) * passo;
+  const snap = Math.min(passo, 0.5);
+  const topo = Math.max(passo, Math.ceil(max / snap - 1e-9) * snap);
   const y = v => m.t + h - (v / topo) * h;
   const banda = w / barras.length;
   const larg = Math.min(24, Math.max(2, banda * 0.6));
   let g = "";
-  for (let k = 0; k <= Math.round(topo / passo); k++) {
+  for (let k = 0; k <= Math.floor(topo / passo + 1e-9); k++) {
     const v = k * passo;
     g += `<line class="grade${k ? "" : " base"}" x1="${m.l}" x2="${L - m.r}" y1="${y(v)}" y2="${y(v)}"/>`
       + `<text class="eixo" x="${m.l - 8}" y="${y(v)}" dy="0.32em" text-anchor="end">${eixoDuracao(v)}</text>`;
@@ -171,13 +172,15 @@ function graficoSaldo(barras, U) {
   const lo = Math.min(0, ...acum);
   const hi = Math.max(0, ...acum);
   const passo = passoHoras(lo, Math.max(hi, lo + 1), h);
-  const baixo = Math.floor(lo / passo + 1e-9) * passo;
-  const alto = Math.max(baixo + passo, Math.ceil(hi / passo - 1e-9) * passo);
+  const snap = Math.min(passo, 0.5);
+  const baixo = Math.floor(lo / snap + 1e-9) * snap;
+  let alto = Math.ceil(hi / snap - 1e-9) * snap;
+  if (alto <= baixo) alto = baixo + passo;
   const y = v => m.t + h - ((v - baixo) / (alto - baixo)) * h;
   const banda = w / barras.length;
   const x = i => m.l + banda * (i + 0.5);
   let g = "";
-  for (let k = Math.round(baixo / passo); k <= Math.round(alto / passo); k++) {
+  for (let k = Math.ceil(baixo / passo - 1e-9); k <= Math.floor(alto / passo + 1e-9); k++) {
     const v = k * passo;
     g += `<line class="grade${k ? "" : " base"}" x1="${m.l}" x2="${L - m.r}" y1="${y(v)}" y2="${y(v)}"/>`
       + `<text class="eixo" x="${m.l - 8}" y="${y(v)}" dy="0.32em" text-anchor="end">${v > 0 ? "+" : v < 0 ? "−" : ""}${eixoDuracao(v)}</text>`;
@@ -229,21 +232,28 @@ function graficoExpediente(dias, resumo) {
   const L = larguraArea(fig);
   const A = 380;
   const estreito = L < 460;
-  const m = { t: 10, r: estreito ? 116 : T.codigo === "en" ? 178 : 138, b: 28, l: 48 };
+  const h = A - 10 - 28;
+  // Encaixa nos horários reais do período, arredondando a cada 30 min
+  const minEnt = Math.min(...dias.map(d => d.entrada));
+  const maxSai = Math.max(...dias.map(d => d.saida));
+  let ini = Math.max(0, Math.floor(minEnt / (30 * MINUTO) + 1e-9) * 30 * MINUTO);
+  let fim = Math.min(24 * HORA, Math.ceil(maxSai / (30 * MINUTO) - 1e-9) * 30 * MINUTO);
+  if (fim <= ini) fim = Math.min(24 * HORA, ini + HORA);
+  if (fim <= ini) ini = Math.max(0, fim - HORA);
+  const passoH = passoHoras(ini / HORA, fim / HORA, h);
+  const passo = passoH * HORA;
+  const m = { t: 10, r: estreito ? 116 : T.codigo === "en" ? 178 : 138, b: 28, l: passoH < 1 ? (T.codigo === "en" ? 68 : 54) : 48 };
   const w = L - m.l - m.r;
-  const h = A - m.t - m.b;
-  // De 06h embaixo a 24h em cima; só desce se algum dia começou mais cedo
-  const ini = Math.min(6 * HORA, Math.floor(Math.min(...dias.map(d => d.entrada)) / (3 * HORA)) * 3 * HORA);
-  const fim = 24 * HORA;
   const y = t => m.t + h - ((t - ini) / (fim - ini)) * h;
-  const passo = (fim - ini) <= 18 * HORA ? HORA : 2 * HORA;
   const banda = w / dias.length;
   const larg = Math.min(24, Math.max(2, banda * 0.6));
   const raio = Math.min(4, larg / 2);
   let g = "";
-  for (let t = ini; t <= fim; t += passo) {
-    g += `<line class="grade" x1="${m.l}" x2="${L - m.r}" y1="${y(t)}" y2="${y(t)}"/>`
-      + `<text class="eixo" x="${m.l - 8}" y="${y(t)}" dy="0.32em" text-anchor="end">${T.eixoHoraDoDia(t / HORA)}</text>`;
+  for (let k = Math.ceil(ini / passo - 1e-9); k <= Math.floor(fim / passo + 1e-9); k++) {
+    const tMs = k * passo;
+    const rot = passoH < 1 ? hora(tMs) : T.eixoHoraDoDia(tMs / HORA);
+    g += `<line class="grade" x1="${m.l}" x2="${L - m.r}" y1="${y(tMs)}" y2="${y(tMs)}"/>`
+      + `<text class="eixo" x="${m.l - 8}" y="${y(tMs)}" dy="0.32em" text-anchor="end">${rot}</text>`;
   }
   dias.forEach((d, i) => {
     const cx = m.l + banda * (i + 0.5);
