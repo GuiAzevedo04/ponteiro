@@ -1,7 +1,7 @@
 // Os três gráficos das estatísticas, em SVG, com a tabela de cada um e a dica
 // que segue o mouse e o teclado. O app.js calcula os dados e passa os formatos
 // do idioma da tela; aqui só se desenha.
-import { HORA, MINUTO, deChave, fmtNumero, esc } from "./calculo.js";
+import { HORA, MINUTO, deChave, fmtDuracao, esc } from "./calculo.js";
 
 const $ = id => document.getElementById(id);
 
@@ -46,13 +46,17 @@ export function desenharGraficos(formatos, barras, verDias, dias, resumo, ateHoj
   graficoExpediente(dias, resumo);
 }
 
-const decimal = v => fmtNumero(Math.round(v * 100) / 100, T.locale);
+const PASSOS_HORAS = [0.5, 1, 2, 2.5, 5, 10, 20, 25, 50, 100];
+const eixoDuracao = v => (Math.abs(v) < 1e-9 ? T.eixoHoras("0") : fmtDuracao(Math.abs(v), T.duracao));
 
-function passoBonito(max, alvo = 4) {
-  const bruto = max / alvo;
-  const p = 10 ** Math.floor(Math.log10(bruto));
-  const n = bruto / p;
-  return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p;
+function passoHoras(lo, hi, h) {
+  const max = Math.max(4, Math.floor(h / 18));
+  const cabe = p => Math.ceil(hi / p - 1e-9) - Math.floor(lo / p + 1e-9) <= max;
+  let p = PASSOS_HORAS.find(cabe);
+  if (p) return p;
+  p = PASSOS_HORAS.at(-1);
+  while (!cabe(p)) p *= 2;
+  return p;
 }
 
 // Coluna com a ponta de cima arredondada e a base reta, no eixo
@@ -112,20 +116,21 @@ function graficoHoras(barras, U) {
   if (!barras.some(b => b.ms || b.meta)) return montarFigura("gHoras", null, { cab: tabela.cab, linhas: [] });
   const aberta = i => U.ultimaAberta && i === barras.length - 1;
   const L = larguraArea(fig);
-  const A = 220;
-  const m = { t: 10, r: 8, b: 28, l: 46 };
+  const A = 380;
+  const m = { t: 10, r: 8, b: 28, l: 60 };
   const w = L - m.l - m.r;
   const h = A - m.t - m.b;
   const max = Math.max(1, ...barras.map(b => Math.max(b.ms, b.meta) / HORA));
-  const passo = passoBonito(max);
-  const topo = Math.ceil(max / passo) * passo;
+  const passo = passoHoras(0, max, h);
+  const topo = Math.ceil(max / passo - 1e-9) * passo;
   const y = v => m.t + h - (v / topo) * h;
   const banda = w / barras.length;
   const larg = Math.min(24, Math.max(2, banda * 0.6));
   let g = "";
-  for (let v = 0; v <= topo + 1e-9; v += passo) {
-    g += `<line class="grade${v ? "" : " base"}" x1="${m.l}" x2="${L - m.r}" y1="${y(v)}" y2="${y(v)}"/>`
-      + `<text class="eixo" x="${m.l - 8}" y="${y(v)}" dy="0.32em" text-anchor="end">${T.eixoHoras(decimal(v))}</text>`;
+  for (let k = 0; k <= Math.round(topo / passo); k++) {
+    const v = k * passo;
+    g += `<line class="grade${k ? "" : " base"}" x1="${m.l}" x2="${L - m.r}" y1="${y(v)}" y2="${y(v)}"/>`
+      + `<text class="eixo" x="${m.l - 8}" y="${y(v)}" dy="0.32em" text-anchor="end">${eixoDuracao(v)}</text>`;
   }
   barras.forEach((b, i) => {
     const cx = m.l + banda * (i + 0.5);
@@ -159,22 +164,23 @@ function graficoSaldo(barras, U) {
   };
   if (!barras.some(b => b.ms || b.meta)) return montarFigura("gSaldo", null, { cab: tabela.cab, linhas: [] });
   const L = larguraArea(fig);
-  const A = 220;
-  const m = { t: 14, r: 68, b: 28, l: 56 };
+  const A = 380;
+  const m = { t: 14, r: 68, b: 28, l: 68 };
   const w = L - m.l - m.r;
   const h = A - m.t - m.b;
   const lo = Math.min(0, ...acum);
   const hi = Math.max(0, ...acum);
-  const passo = passoBonito(Math.max(1, hi - lo));
-  const baixo = Math.floor(lo / passo) * passo;
-  const alto = Math.max(baixo + passo, Math.ceil(hi / passo) * passo);
+  const passo = passoHoras(lo, Math.max(hi, lo + 1), h);
+  const baixo = Math.floor(lo / passo + 1e-9) * passo;
+  const alto = Math.max(baixo + passo, Math.ceil(hi / passo - 1e-9) * passo);
   const y = v => m.t + h - ((v - baixo) / (alto - baixo)) * h;
   const banda = w / barras.length;
   const x = i => m.l + banda * (i + 0.5);
   let g = "";
-  for (let v = baixo; v <= alto + 1e-9; v += passo) {
-    g += `<line class="grade${Math.abs(v) < 1e-9 ? " base" : ""}" x1="${m.l}" x2="${L - m.r}" y1="${y(v)}" y2="${y(v)}"/>`
-      + `<text class="eixo" x="${m.l - 8}" y="${y(v)}" dy="0.32em" text-anchor="end">${v > 0 ? "+" : v < 0 ? "−" : ""}${T.eixoHoras(decimal(Math.abs(v)))}</text>`;
+  for (let k = Math.round(baixo / passo); k <= Math.round(alto / passo); k++) {
+    const v = k * passo;
+    g += `<line class="grade${k ? "" : " base"}" x1="${m.l}" x2="${L - m.r}" y1="${y(v)}" y2="${y(v)}"/>`
+      + `<text class="eixo" x="${m.l - 8}" y="${y(v)}" dy="0.32em" text-anchor="end">${v > 0 ? "+" : v < 0 ? "−" : ""}${eixoDuracao(v)}</text>`;
   }
   barras.forEach((b, i) => {
     if (mostraRotulo(i, barras.length, banda)) g += `<text class="eixo" x="${x(i)}" y="${A - 6}" text-anchor="middle">${dm(b.data)}</text>`;
@@ -221,7 +227,7 @@ function graficoExpediente(dias, resumo) {
   };
   if (!dias.length) return montarFigura("gExpediente", null, tabela);
   const L = larguraArea(fig);
-  const A = 300;
+  const A = 380;
   const estreito = L < 460;
   const m = { t: 10, r: estreito ? 116 : T.codigo === "en" ? 178 : 138, b: 28, l: 48 };
   const w = L - m.l - m.r;
@@ -230,7 +236,7 @@ function graficoExpediente(dias, resumo) {
   const ini = Math.min(6 * HORA, Math.floor(Math.min(...dias.map(d => d.entrada)) / (3 * HORA)) * 3 * HORA);
   const fim = 24 * HORA;
   const y = t => m.t + h - ((t - ini) / (fim - ini)) * h;
-  const passo = 3 * HORA;
+  const passo = (fim - ini) <= 18 * HORA ? HORA : 2 * HORA;
   const banda = w / dias.length;
   const larg = Math.min(24, Math.max(2, banda * 0.6));
   const raio = Math.min(4, larg / 2);
