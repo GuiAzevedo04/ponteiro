@@ -91,6 +91,17 @@ export function lerDuracao(texto) {
   return h !== null && Number.isFinite(h) && h >= 0 && h <= MAX_HORAS ? h : null;
 }
 
+export function lerDuracaoComSinal(texto) {
+  const s = String(texto ?? "").trim();
+  if (!s) return 0;
+  const sinal = s[0] === "-" || s[0] === "−" ? -1 : s[0] === "+" ? 1 : 0;
+  const resto = sinal ? s.slice(1).trim() : s;
+  if (!resto) return null;
+  const h = lerDuracao(resto);
+  if (h == null) return null;
+  return h === 0 ? 0 : (sinal || 1) * h;
+}
+
 export function fmtDuracao(horas, d = DURACAO_PT) {
   const min = Math.round((horas || 0) * 60);
   if (!min) return "0";
@@ -233,6 +244,49 @@ export function semana(segunda, registro, metaPadrao, ate = null, de = null) {
     }
   }
   return { ms, meta, saldo: ms - meta };
+}
+
+// Saldo de um intervalo [de, ate), usado para compensar semana, mês ou total
+export function saldoAte(registro, metaPadrao, ate, de = null) {
+  let ms = 0, meta = 0;
+  for (const [k, reg] of Object.entries(registro)) {
+    if (ate && k >= ate) continue;
+    if (de && k < de) continue;
+    const c = noSaldo(reg, metaPadrao);
+    if (c) {
+      ms += c.ms;
+      meta += c.meta;
+    }
+  }
+  return { ms, meta, saldo: ms - meta };
+}
+
+// Quantas horas por dia útil são precisas para chegar a `alvoMs` até `ate`
+export function calcularPlano(registro, agora, metaPadrao, { escopo = "total", alvoMs = 0, ate } = {}, cal = CAL_PADRAO) {
+  if (!ate || !/^\d{4}-\d{2}-\d{2}$/.test(ate)) return null;
+  const hoje = chaveDia(agora);
+  const deSaldo = escopo === "semana" ? chaveDia(inicioDaSemana(agora))
+    : escopo === "mes" ? chaveDia(new Date(agora.getFullYear(), agora.getMonth(), 1))
+      : null;
+  const regHoje = vivo(registro[hoje]);
+  const hojeContado = tipoDe(regHoje) !== "trabalho" || fechado(regHoje);
+  const saldoAtual = saldoAte(registro, metaPadrao, hojeContado ? chaveDia(somaDias(agora, 1)) : hoje, deSaldo).saldo;
+  const inicioContagem = hojeContado ? somaDias(deChave(hoje), 1) : deChave(hoje);
+  let dias = 0, folgas = 0, folgasMs = 0;
+  for (let d = inicioContagem; chaveDia(d) <= ate; d = somaDias(d, 1)) {
+    const k = chaveDia(d);
+    const reg = vivo(registro[k]);
+    if (!reg && !util(d, registro, cal)) continue;
+    const tipo = tipoDe(reg);
+    if (tipo === "trabalho") dias++;
+    else if (tipo === "folga") {
+      folgas++;
+      folgasMs += metaMs(reg, metaPadrao);
+    }
+  }
+  const faltaMs = alvoMs - saldoAtual + folgasMs;
+  const porDiaMs = dias ? (Math.ceil(faltaMs / dias / MINUTO) * MINUTO || 0) : null;
+  return { saldoAtual, dias, folgas, folgasMs, faltaMs, porDiaMs };
 }
 
 // Como fechar a meta da semana: `porDia` é o que cada dia de trabalho que

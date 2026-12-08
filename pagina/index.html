@@ -98,7 +98,12 @@
       <label><span data-t="por">por</span> <input id="almocoHoras" type="text" autocomplete="off" spellcheck="false" aria-label="Duração do almoço" title="Ex.: 1h, 35min, 1h30, 1,5" data-t-aria="duracaoAlmoco" data-t-title="exemploDuracao"></label>
     </span>
     <label><span data-t="hojeEh">Hoje é</span> <select id="tipoHoje"></select></label>
-    <label><input id="temExtra" type="checkbox"> <span data-t="compensarSaldo">Compensar o saldo da semana</span></label>
+    <span class="grupo">
+      <label><span data-t="compensarSaldo">Compensar</span> <select id="compensar"></select></label>
+      <input id="compensarHoras" type="text" autocomplete="off" spellcheck="false" aria-label="Horas extras por dia" title="Ex.: +1h, 30min, -30min" data-t-aria="compensarHorasAria" data-t-title="exemploCompensar" hidden>
+      <button type="button" class="botao pequeno" id="btnAdaptar" title="Recalcular o plano com o saldo de hoje" data-t="adaptar" data-t-title="adaptarDica" hidden>Adaptar</button>
+      <button type="button" class="botao pequeno" id="btnPlanejar" title="Calcular quantas horas por dia para chegar a um banco até uma data" data-t="planejar" data-t-title="planejarDica">Planejar</button>
+    </span>
   </div>
 </section>
 
@@ -126,6 +131,7 @@
         <tbody id="linhas"></tbody>
       </table>
     </div>
+    <ul class="legenda-tipos" id="legendaTipos" aria-label="Como cada tipo de dia entra nas contas" data-t-aria="legendaTiposAria"></ul>
   </div>
 </section>
 
@@ -252,6 +258,28 @@
       <div class="acoes"><button type="button" class="botao" id="btnAplicarImportacao" data-t="aplicar" disabled>Aplicar</button></div>
     </fieldset>
     <div class="acoes"><button class="botao primario" data-t="fechar">Fechar</button></div>
+  </form>
+</dialog>
+
+<dialog id="planejador" aria-labelledby="planejadorTitulo">
+  <form method="dialog" novalidate>
+    <h2 id="planejadorTitulo" data-t="planejadorTitulo">Planejar banco de horas</h2>
+    <p class="nota" data-t="planejadorNota">Defina o saldo desejado e até quando: o app calcula quanto fazer a mais (ou a menos) por dia útil.</p>
+    <label><span data-t="baseSaldo">Saldo de referência</span>
+      <select id="planoEscopo">
+        <option value="total" data-t="compensarTotal">Saldo total</option>
+        <option value="mes" data-t="compensarMes">Saldo do mês</option>
+        <option value="semana" data-t="compensarSemana">Saldo da semana</option>
+      </select>
+    </label>
+    <label><span data-t="bancoDesejado">Quero chegar em</span> <input id="planoAlvo" type="text" autocomplete="off" spellcheck="false" title="Ex.: 0h, +10h, -2h" data-t-title="exemploBanco"></label>
+    <label><span data-t="ateODia">Até o dia</span> <input id="planoAte" type="date" min="2020-01-01" max="2099-12-31"></label>
+    <div class="plano-resumo" id="planoResumo" role="status"></div>
+    <div class="acoes">
+      <button type="button" class="botao" id="btnRemoverPlano" data-t="removerPlano" hidden>Remover plano</button>
+      <button type="button" class="botao" id="btnFecharPlano" data-t="fechar">Fechar</button>
+      <button type="button" class="botao primario" id="btnSalvarPlano" data-t="salvarPlano" disabled>Salvar e usar</button>
+    </div>
   </form>
 </dialog>
 

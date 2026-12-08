@@ -4,8 +4,8 @@ import {
   HORA, MINUTO, pad, hhmm, chaveDia, deChave, somaDias, inicioDaSemana, desdeMeiaNoite, dinheiro, dinheiroOculto, simboloMoeda, fmtH,
   fmtSaldo, emMs, msParaHhmm, fmtHora, fmtDiaMes, fmtData, feriadoNacional, TIPOS, vivo, tipoDe, util, diasUteisMes,
   valorDia, trabalhadoMs, fechado, trabalhadoDia,
-  saidaAntes, semana, saidaPara, inicio, diasDoMes, mesclar, linhasDoMes, totaisDoMes, csvDoMes, semanasAte, diasAte,
-  diasFechados, resumoPeriodo, lerDuracao, fmtDuracao, ritmoSemana, projecaoMes, restaurar, lerCopia, importar, desfazerImportacao, taxaCambio, esc, bolsaDoMes, fecharBolsa,
+  saidaAntes, semana, saldoAte, calcularPlano, saidaPara, inicio, diasDoMes, mesclar, linhasDoMes, totaisDoMes, csvDoMes, semanasAte, diasAte,
+  diasFechados, resumoPeriodo, lerDuracao, lerDuracaoComSinal, fmtDuracao, ritmoSemana, projecaoMes, restaurar, lerCopia, importar, desfazerImportacao, taxaCambio, esc, bolsaDoMes, fecharBolsa,
 } from "./calculo.js";
 import { calendario } from "./feriados.js";
 import { desenharGraficos, esconderDica } from "./graficos.js";
@@ -32,6 +32,14 @@ const diaSem = d => (T.dias ? T.dias[d.getDay()] : fmtData(d, T.locale, { weekda
 const nomeDoDia = d => `${diaSem(d)} ${dm(d)}`;
 const duracao = horas => fmtDuracao(horas, T.duracao);
 const nomeTipo = tipo => T.tipos[tipo];
+const DESC_TIPO = {
+  trabalho: "tipoDescTrabalho",
+  folga: "tipoDescFolga",
+  ferias: "tipoDescFerias",
+  atestado: "tipoDescAtestado",
+  feriado: "tipoDescFeriado",
+};
+const descTipo = tipo => t()[DESC_TIPO[tipo]] ?? "";
 
 // Os idiomas do app, cada um pelo próprio nome
 const IDIOMAS = { pt: "Português", en: "English" };
@@ -56,6 +64,16 @@ function idiomaDoNavegador() {
   return "en";
 }
 
+function desenharLegendaTipos() {
+  const itens = [
+    [nomeTipo("trabalho"), descTipo("trabalho")],
+    [nomeTipo("folga"), descTipo("folga")],
+    [t().legendaFeriasAtestado, descTipo("ferias")],
+    [nomeTipo("feriado"), descTipo("feriado")],
+  ];
+  poeHtml($("legendaTipos"), itens.map(([nome, desc]) => `<li><strong>${esc(nome)}</strong>: ${esc(desc)}</li>`).join(""));
+}
+
 // Os textos fixos do HTML levam a chave: data-t (o texto), data-t-aria,
 // data-t-title e data-t-placeholder; data-t-arg vai para os que são função
 function traduzirPagina() {
@@ -72,10 +90,12 @@ function traduzirPagina() {
     poe(b, b.closest("figure").classList.contains("em-tabela") ? x.verGrafico : x.verTabela);
   }
   opcoesAjustes();
+  desenharLegendaTipos();
   if ($("ajustes").open) {
     desenharExtras();
     descreverCambio();
   }
+  if ($("planejador").open) previaPlano();
   document.documentElement.classList.remove("traduzindo");
 }
 
@@ -114,9 +134,11 @@ function lerJSON(k) {
 
 // ------------------------------------------------------------------ dados
 
+const COMPENSAR = ["nao", "semana", "mes", "total", "custom", "plano"];
+const ESCOPOS_PLANO = new Set(["semana", "mes", "total"]);
 const PADRAO = {
   horasSemana: "30", salario: "3000", entrada: "08:00", almoco: "12:00", almocoHoras: "1",
-  temAlmoco: "true", temExtra: "false", nome: "", alertas: "false", tema: "escuro", cores: "padrao", iconeAba: "dinamico", ocultar: "true",
+  temAlmoco: "true", compensar: "nao", compensarHoras: "0", plano: "", nome: "", alertas: "false", tema: "escuro", cores: "padrao", iconeAba: "dinamico", ocultar: "true",
 };
 
 // Persistência: o servidor.py guarda tudo em horas/dados/registro.json, que é a
@@ -128,6 +150,20 @@ let versao = local.ler("horas.versao") ?? '"?"';
 let pendente = local.ler("horas.pendente") === "1";
 let online = null;
 let edicoes = 0;
+
+function lerPlano(json) {
+  if (!json) return null;
+  try {
+    const p = JSON.parse(json);
+    if (!p || typeof p !== "object" || Array.isArray(p)) return null;
+    if (!ESCOPOS_PLANO.has(p.escopo) || !/^\d{4}-\d{2}-\d{2}$/.test(p.ate)) return null;
+    if (typeof p.alvoMs !== "number" || !Number.isFinite(p.alvoMs)) return null;
+    if (typeof p.porDiaMs !== "number" || !Number.isFinite(p.porDiaMs)) return null;
+    return p;
+  } catch {
+    return null;
+  }
+}
 
 function lerExtras(json) {
   try {
@@ -172,6 +208,13 @@ function cfg() {
   const moedaPedida = c.moeda || moedaBolsa;
   const taxa = taxaCambio(cambio, moedaBolsa, moedaPedida);
   const salario = Number(c.salario) || 0;
+  const plano = lerPlano(c.plano);
+  const brutoComp = dados?.campos?.compensar;
+  const compensar = COMPENSAR.includes(brutoComp) && (brutoComp !== "plano" || plano)
+    ? brutoComp
+    : (c.temExtra === "true" ? "semana" : "nao");
+  const compH = Number(c.compensarHoras);
+  const compensarHoras = Number.isFinite(compH) ? Math.max(-1000, Math.min(1000, compH)) : 0;
   return {
     cal, moedaBolsa, moedaPedida,
     idioma: c.idioma ?? local.ler("horas.idioma") ?? "pt",
@@ -184,7 +227,9 @@ function cfg() {
     almoco: c.almoco,
     almocoHoras: Number(c.almocoHoras) || 0,
     temAlmoco: c.temAlmoco === "true",
-    temExtra: c.temExtra === "true",
+    compensar,
+    compensarHoras,
+    plano,
     nome: c.nome,
     alertas: c.alertas === "true",
     tema: c.tema,
@@ -405,7 +450,7 @@ for (const [nome, botao] of Object.entries(BOTOES)) {
 }
 addEventListener("popstate", () => mostrar(location.hash.slice(1)));
 document.addEventListener("keydown", e => {
-  if (e.key === "Escape" && tela !== "hoje" && !$("ajustes").open) irPara("hoje");
+  if (e.key === "Escape" && tela !== "hoje" && !$("ajustes").open && !$("planejador").open) irPara("hoje");
 });
 
 // Dado mudou fora desta tela (sincronização, outra aba): redesenha o que aparece
@@ -461,6 +506,7 @@ const opcoesTipo = () => Object.keys(TIPOS).map(v => `<option value="${v}">${esc
 // Os campos de cima são sempre o dia de hoje: mostram o registro de hoje se
 // houver, senão os últimos valores usados, para não digitar de novo a cada dia
 function preencherCampos() {
+  opcoesCompensar();
   const c = cfg();
   const reg = vivo(dados.registro[chaveDia(new Date())]);
   const valores = {
@@ -469,7 +515,8 @@ function preencherCampos() {
     almoco: reg?.almoco || c.almoco,
     almocoHoras: duracao(reg?.almocoHoras ?? c.almocoHoras),
     tipoHoje: tipoDe(reg),
-    temExtra: c.temExtra,
+    compensar: c.compensar,
+    compensarHoras: c.compensarHoras ? S(c.compensarHoras * HORA) : "0",
   };
   for (const [id, v] of Object.entries(valores)) {
     const e = $(id);
@@ -479,6 +526,9 @@ function preencherCampos() {
   }
   $("almoco").disabled = !$("temAlmoco").checked;
   $("almocoHoras").removeAttribute("aria-invalid");
+  $("compensarHoras").hidden = c.compensar !== "custom";
+  $("compensarHoras").removeAttribute("aria-invalid");
+  $("btnAdaptar").hidden = c.compensar !== "plano" || !c.plano;
 }
 
 // Enquanto a duração digitada não fizer sentido ("1h3x"), vale a última boa
@@ -532,10 +582,92 @@ $("btnAgora").addEventListener("click", () => {
   $("entrada").value = hhmm(new Date());
   aoEditarHoje({ target: $("entrada") });
 });
-$("temExtra").addEventListener("input", () => {
-  mudarCampos({ temExtra: String($("temExtra").checked) });
+$("compensar").addEventListener("input", () => {
+  const modo = $("compensar").value;
+  mudarCampos({ compensar: modo });
+  $("compensarHoras").hidden = modo !== "custom";
+  $("btnAdaptar").hidden = modo !== "plano" || !cfg().plano;
   recalcular();
 });
+$("compensarHoras").addEventListener("input", () => {
+  const h = lerDuracaoComSinal($("compensarHoras").value);
+  $("compensarHoras").setAttribute("aria-invalid", String(h == null));
+  if (h == null) return;
+  mudarCampos({ compensarHoras: String(h) });
+  recalcular();
+});
+$("compensarHoras").addEventListener("change", e => {
+  const h = lerDuracaoComSinal(e.target.value);
+  if (h != null) e.target.value = h ? S(h * HORA) : "0";
+});
+$("btnAdaptar").addEventListener("click", () => {
+  const c = cfg();
+  if (!c.plano) return;
+  const live = calcularPlano(dados.registro, new Date(), c.metaDia, c.plano, c.cal);
+  if (!live || !live.dias) return toast(t().planoSemDias);
+  const novo = { ...c.plano, porDiaMs: live.porDiaMs };
+  mudarCampos({ plano: JSON.stringify(novo) });
+  recalcular();
+  toast(t().planoAdaptado(S(live.porDiaMs), live.dias));
+});
+
+function estadoPlanoFormulario() {
+  const c = cfg();
+  const escopo = $("planoEscopo").value;
+  const alvoH = lerDuracaoComSinal($("planoAlvo").value);
+  const ate = $("planoAte").value;
+  $("planoAlvo").setAttribute("aria-invalid", String(alvoH == null));
+  const alvoMs = alvoH == null ? null : Math.round(alvoH * HORA);
+  const res = alvoMs != null && c.metaDia > 0
+    ? calcularPlano(dados.registro, new Date(), c.metaDia, { escopo, alvoMs, ate }, c.cal)
+    : null;
+  return { c, escopo, alvoH, alvoMs, ate, res };
+}
+function previaPlano() {
+  const { c, alvoH, ate, res } = estadoPlanoFormulario();
+  const resumo = $("planoResumo");
+  $("btnSalvarPlano").disabled = !(alvoH != null && res && res.dias > 0);
+  if (!c.metaDia) {
+    poeHtml(resumo, `<span class="sub">${esc(t().definaHoras)}</span>`);
+    return;
+  }
+  if (alvoH == null || !ate || !res || !res.dias) {
+    poeHtml(resumo, `<span class="sub">${esc(t().planoSemDias)}</span>`);
+    return;
+  }
+  const totalDia = H(Math.max(0, c.metaDia * HORA + res.porDiaMs));
+  poeHtml(resumo, `<strong>${t().planoResultado(saldoHtml(res.porDiaMs), totalDia)}</strong>`
+    + `<span class="sub">${t().planoDetalhe(saldoHtml(res.saldoAtual), saldoHtml(res.faltaMs), res.dias, res.folgas)}</span>`);
+}
+$("btnPlanejar").addEventListener("click", () => {
+  const c = cfg();
+  const hoje = new Date();
+  let fimMes = new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0);
+  if (chaveDia(fimMes) <= chaveDia(hoje)) fimMes = new Date(hoje.getFullYear(), hoje.getMonth() + 2, 0);
+  $("planoEscopo").value = c.plano?.escopo ?? (["semana", "mes", "total"].includes(c.compensar) ? c.compensar : "total");
+  $("planoAlvo").value = c.plano ? (c.plano.alvoMs ? S(c.plano.alvoMs) : "0h") : "0h";
+  $("planoAte").value = c.plano?.ate ?? chaveDia(fimMes);
+  $("btnRemoverPlano").hidden = !c.plano;
+  previaPlano();
+  $("planejador").showModal();
+});
+for (const id of ["planoEscopo", "planoAlvo", "planoAte"]) $(id).addEventListener("input", previaPlano);
+$("btnSalvarPlano").addEventListener("click", () => {
+  const { escopo, alvoMs, ate, res } = estadoPlanoFormulario();
+  if (alvoMs == null || !res || !res.dias) return;
+  const novo = { escopo, alvoMs, ate, porDiaMs: res.porDiaMs };
+  mudarCampos({ plano: JSON.stringify(novo), compensar: "plano" });
+  $("planejador").close();
+  aoMudarDeFora();
+  toast(t().planoSalvo(dm(deChave(ate)), S(res.porDiaMs)));
+});
+$("btnRemoverPlano").addEventListener("click", () => {
+  mudarCampos({ plano: "", ...(cfg().compensar === "plano" ? { compensar: "nao" } : {}) });
+  $("planejador").close();
+  aoMudarDeFora();
+  toast(t().planoRemovido);
+});
+$("btnFecharPlano").addEventListener("click", () => $("planejador").close());
 
 $("btnSaida").addEventListener("click", () => {
   if (calc?.tipo !== "trabalho") return;
@@ -559,13 +691,23 @@ function recalcular() {
   const horasDia = c.metaDia;
   const reg = regDosCampos();
   const saiu = vivo(dados.registro[k])?.saida || "";
-  const saldo = horasDia ? semana(inicioDaSemana(agora), dados.registro, horasDia, k).saldo : 0;
-  // Depois da saída, o card mostra a semana já com hoje; antes, o saldo até
+  const modo = c.compensar;
+  const escopo = modo === "plano" && c.plano ? c.plano.escopo
+    : ["semana", "mes", "total"].includes(modo) ? modo : "semana";
+  const deSaldo = escopo === "semana" ? chaveDia(inicioDaSemana(agora))
+    : escopo === "mes" ? chaveDia(new Date(agora.getFullYear(), agora.getMonth(), 1))
+      : null;
+  const saldo = horasDia ? saldoAte(dados.registro, horasDia, k, deSaldo).saldo : 0;
+  // Depois da saída, o card mostra o período já com hoje; antes, o saldo até
   // ontem é o que decide a hora de sair
   const fechouHoje = Boolean(saiu) && horasDia > 0 && fechado(vivo(dados.registro[k]));
   const saldoComHoje = fechouHoje
-    ? semana(inicioDaSemana(agora), dados.registro, horasDia, chaveDia(somaDias(agora, 1))).saldo : null;
-  const compensar = c.temExtra ? -saldo / HORA : 0;
+    ? saldoAte(dados.registro, horasDia, chaveDia(somaDias(agora, 1)), deSaldo).saldo : null;
+  const planoLive = modo === "plano" && c.plano && horasDia
+    ? calcularPlano(dados.registro, agora, horasDia, c.plano, cal) : null;
+  const compensar = modo === "custom" ? c.compensarHoras
+    : modo === "plano" && c.plano ? c.plano.porDiaMs / HORA
+      : modo !== "nao" ? -saldo / HORA : 0;
   const vDia = valorDia(agora, c.bolsa(agora), dados.registro, cal);
   // Antes do primeiro registro a bolsa não conta, como no histórico
   const primeiro = deChave(inicio(dados.registro, agora));
@@ -575,7 +717,8 @@ function recalcular() {
   }
   const temEntrada = Boolean(reg.entrada) && horasDia > 0;
   calc = {
-    k, minuto: Math.floor(agora.getTime() / MINUTO), horasDia, reg, tipo: reg.tipo, saldo, saldoComHoje, compensar, vDia, diasPassados,
+    k, minuto: Math.floor(agora.getTime() / MINUTO), horasDia, reg, tipo: reg.tipo, modo, escopo, saldo, saldoComHoje,
+    compensar, plano: c.plano, planoLive, vDia, diasPassados,
     diasUteis: diasUteisMes(agora.getFullYear(), agora.getMonth(), dados.registro, cal),
     temEntrada, ehUtil: util(agora, dados.registro, cal), saiu: saiu ? emMs(saiu) : null, saiuTexto: saiu,
     meta: temEntrada ? saidaPara(reg, horasDia) : null,
@@ -642,6 +785,7 @@ function desenharMinuto(agora) {
   const selo = $("seloTipo");
   selo.hidden = trabalho;
   poe(selo, nomeTipo(tipo));
+  $("tipoHoje").title = descTipo(tipo);
 
   poe($("pct"), trabalho && horasDia ? t().pctMeta(Math.floor((ms / HORA / horasDia) * 100)) : nomeTipo(tipo));
   poe($("info"), horasDia ? t().infoHora(grana(vDia / horasDia), H(horasDia * HORA)) : t().definaHoras);
@@ -651,16 +795,25 @@ function desenharMinuto(agora) {
   const info = $("infoSaida");
   if (!trabalho) {
     poe(saidaEl, "—");
-    poeHtml(info, esc(t().hojeE(nomeTipo(tipo))));
+    poeHtml(info, esc(t().hojeE(nomeTipo(tipo), descTipo(tipo))));
   } else if (!temEntrada) {
     poe(saidaEl, "--:--");
     poeHtml(info, esc(t().preenchaChegada));
   } else {
     poe(saidaEl, hora(calc.saida, Math.ceil));
-    if (calc.saldoComHoje !== null) {
-      poeHtml(info, calc.saldoComHoje ? t().saldoComHoje(saldoHtml(calc.saldoComHoje)) : esc(t().semanaEmDia));
-    } else if (!saldo) poeHtml(info, esc(t().semanaEmDia));
-    else if (compensar) poeHtml(info, t().compensando(saldoHtml(saldo)));
+    if (calc.modo === "custom") {
+      poeHtml(info, esc(t().compensandoCustom(S(calc.compensar * HORA))));
+    } else if (calc.modo === "plano" && calc.plano) {
+      if (!calc.planoLive?.dias) poeHtml(info, esc(t().planoEncerrado(dm(deChave(calc.plano.ate)))));
+      else {
+        const mudou = calc.planoLive.porDiaMs !== calc.plano.porDiaMs;
+        poeHtml(info, t().compensandoPlano(dm(deChave(calc.plano.ate)), saldoHtml(calc.plano.porDiaMs),
+          mudou ? saldoHtml(calc.planoLive.porDiaMs) : ""));
+      }
+    } else if (calc.saldoComHoje !== null) {
+      poeHtml(info, calc.saldoComHoje ? t().saldoComHoje(saldoHtml(calc.saldoComHoje), calc.escopo) : esc(t().emDia(calc.escopo)));
+    } else if (!saldo) poeHtml(info, esc(t().emDia(calc.escopo)));
+    else if (compensar) poeHtml(info, t().compensando(saldoHtml(saldo), calc.escopo));
     else poeHtml(info, t().saldoZerar(saldoHtml(saldo), hora(calc.zerar, Math.ceil)));
   }
   $("btnSaida").disabled = !trabalho;
@@ -846,9 +999,11 @@ function armarAviso() {
   avisoTimer = setTimeout(() => {
     if (local.ler("horas.avisado") === marca) return; // outra aba já avisou
     local.gravar("horas.avisado", marca);
-    const corpo = calc.compensar
-      ? t().avisoCompensado(hora(calc.saida, Math.ceil))
-      : t().avisoMeta(H(calc.horasDia * HORA));
+    const corpo = calc.compensar && (calc.modo === "custom" || calc.modo === "plano")
+      ? t().avisoCompensadoCustom(hora(calc.saida, Math.ceil))
+      : calc.compensar
+        ? t().avisoCompensado(hora(calc.saida, Math.ceil), calc.escopo)
+        : t().avisoMeta(H(calc.horasDia * HORA));
     new Notification(t().avisoTitulo, { body: corpo, icon: "/icone.svg", tag: marca });
   }, Math.max(0, falta));
 }
@@ -893,6 +1048,21 @@ function toast(texto, acao, duracao = 7000) {
 const CAMPOS_AJUSTES = ["horasSemana", "salario", "nome", "idioma", "tema", "cores", "iconeAba", "moedaBolsa", "moeda"];
 $("idioma").innerHTML = Object.entries(IDIOMAS).map(([k, n]) => `<option value="${k}" lang="${k}">${esc(n)}</option>`).join("");
 
+function opcoesCompensar() {
+  const c = cfg();
+  const atual = $("compensar").value;
+  const comp = {
+    nao: t().compensarNao,
+    semana: t().compensarSemana,
+    mes: t().compensarMes,
+    total: t().compensarTotal,
+    custom: t().compensarCustom,
+    ...(c.plano && { plano: t().compensarPlano(dm(deChave(c.plano.ate))) }),
+  };
+  $("compensar").innerHTML = Object.entries(comp).map(([v, r]) => `<option value="${v}">${esc(r)}</option>`).join("");
+  if (atual && comp[atual]) $("compensar").value = atual;
+}
+
 // Moedas pelo nome, no idioma da tela
 function opcoesAjustes() {
   const escolhidos = ["moedaBolsa", "moeda", "tipoHoje"].map(id => [id, $(id).value]);
@@ -901,6 +1071,7 @@ function opcoesAjustes() {
   $("moedaBolsa").innerHTML = moedas;
   $("moeda").innerHTML = moedas;
   $("tipoHoje").innerHTML = opcoesTipo();
+  opcoesCompensar();
   for (const [id, valor] of escolhidos) if (valor) $(id).value = valor;
 }
 
@@ -1172,7 +1343,7 @@ const tituloDoMes = d => {
 };
 
 function selectTipo(tipo, rotulo, bloqueado) {
-  return `<select data-campo="tipo" aria-label="${esc(t().tipoDe(rotulo))}"${bloqueado ? " disabled" : ""}>`
+  return `<select data-campo="tipo" aria-label="${esc(t().tipoDe(rotulo))}" title="${esc(descTipo(tipo))}"${bloqueado ? " disabled" : ""}>`
     + Object.keys(TIPOS).map(v => `<option value="${v}"${v === tipo ? " selected" : ""}>${esc(nomeTipo(v))}</option>`).join("")
     + "</select>";
 }
@@ -1204,7 +1375,10 @@ function linhaDia({ k, reg, feriado }, hoje, agora, c) {
   const vDia = util(data, dados.registro, c.cal) ? valorDia(data, c.bolsa(data), dados.registro, c.cal) : 0;
   let trab = "";
   let porHora = "";
-  if (!trabalho) trab = '<span class="apagado">—</span>';
+  if (tipo === "folga") {
+    const meta = Math.round((reg?.meta ?? c.metaDia) * 60) * MINUTO;
+    trab = meta ? `<span class="${futuro ? "apagado" : "neg"} num">${esc(S(-meta))}</span>` : '<span class="apagado">—</span>';
+  } else if (!trabalho) trab = '<span class="apagado">—</span>';
   else if (futuro) trab = "";
   else if (!reg || (!reg.entrada && !reg.saida)) trab = `<span class="apagado">${esc(t().semRegistro)}</span>`;
   else if (saidaAntes(reg)) trab = `<span class="neg">${esc(t().saidaAntesChegada)}</span>`;

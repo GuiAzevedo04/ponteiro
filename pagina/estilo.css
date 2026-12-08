@@ -141,7 +141,7 @@ input[type=number], input[type=time], input[type=date], input[type=text], select
   font: inherit;
   font-variant-numeric: tabular-nums;
 }
-input[type=number], #almocoHoras { width: 84px; }
+input[type=number], #almocoHoras, #compensarHoras { width: 84px; }
 /* Tracejado e mais grosso: o erro se vê sem depender da cor */
 input[aria-invalid="true"] { border-color: var(--vermelho); border-style: dashed; border-width: 2px; }
 /* Seta própria: a do sistema muda de tamanho e estilo entre navegadores */
@@ -342,6 +342,18 @@ main { flex: 1; min-height: 0; padding: 0 32px 32px; display: flex; flex-directi
 .semanaLinha { display: flex; justify-content: space-between; gap: 16px; }
 .x { background: none; border: none; color: var(--apagado); font-size: 20px; line-height: 1; padding: 2px 8px; border-radius: 6px; cursor: pointer; }
 .x:hover { color: var(--vermelho); }
+.legenda-tipos {
+  margin: 0;
+  padding: 12px 0 0;
+  list-style: none;
+  border-top: 1px solid var(--borda);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  font-size: 13px;
+  color: var(--texto-2);
+}
+.legenda-tipos strong { color: var(--texto); font-weight: 600; }
 
 /* ------------------------------------------------------------ estatísticas */
 /* Aqui rola a página inteira, não um painel: a barra de rolagem fica fora
@@ -470,6 +482,18 @@ dialog form > .acoes:last-child {
   background: var(--superficie);
   border-top: 1px solid var(--borda);
 }
+.plano-resumo {
+  background: var(--fundo-2);
+  border: 1px solid var(--borda);
+  border-radius: 10px;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 15px;
+}
+.plano-resumo strong { font-weight: 600; font-variant-numeric: tabular-nums; }
+.plano-resumo .sub { color: var(--texto-2); font-size: 13px; }
 .toast {
   position: fixed;
   left: 50%;
@@ -501,6 +525,7 @@ dialog form > .acoes:last-child {
   .big { font-size: 32px; }
   .campos-hoje { flex-direction: column; align-items: stretch; padding-block: 16px; }
   .campos-hoje > label, .campos-hoje .grupo { justify-content: space-between; }
+  .campos-hoje .grupo { flex-wrap: wrap; }
   /* Caixa de marcar fica junto do texto dela, não na outra ponta */
   .campos-hoje > label:has(input[type=checkbox]) { justify-content: flex-start; }
   .campos-hoje .grupo:has(input[type=checkbox]) { flex-wrap: wrap; justify-content: flex-start; }
