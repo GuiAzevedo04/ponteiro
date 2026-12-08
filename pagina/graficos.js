@@ -1,7 +1,7 @@
 // Os três gráficos das estatísticas, em SVG, com a tabela de cada um e a dica
 // que segue o mouse e o teclado. O app.js calcula os dados e passa os formatos
 // do idioma da tela; aqui só se desenha.
-import { HORA, deChave, fmtNumero, esc } from "./calculo.js";
+import { HORA, MINUTO, deChave, fmtNumero, esc } from "./calculo.js";
 
 const $ = id => document.getElementById(id);
 
@@ -69,6 +69,20 @@ function larguraArea(fig) {
   return Math.max(280, fig.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
 }
 
+const estadoSaldo = ms => {
+  const min = Math.round(ms / MINUTO);
+  return min > 0 ? "acima" : min < 0 ? "abaixo" : "na-meta";
+};
+const rotuloEstado = estado => ({
+  acima: t().acimaMetaLegenda,
+  "na-meta": t().naMetaLegenda,
+  abaixo: t().abaixoMetaLegenda,
+}[estado] ?? "");
+const celulaSaldo = ms => ({ texto: S(ms), estado: estadoSaldo(ms) });
+const renderCelula = c => (c && typeof c === "object"
+  ? `<td><span class="estado ${c.estado}" title="${esc(rotuloEstado(c.estado))}">${esc(c.texto)}</span></td>`
+  : `<td>${esc(c)}</td>`);
+
 function montarFigura(id, desenho, tabela) {
   const fig = $(id);
   const area = fig.querySelector(".area");
@@ -80,7 +94,7 @@ function montarFigura(id, desenho, tabela) {
     fig.append(tab);
   }
   tab.innerHTML = `<table><thead><tr>${tabela.cab.map(c => `<th>${esc(c)}</th>`).join("")}</tr></thead>`
-    + `<tbody>${tabela.linhas.map(l => `<tr>${l.map(c => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+    + `<tbody>${tabela.linhas.map(l => `<tr>${l.map(renderCelula).join("")}</tr>`).join("")}</tbody></table>`;
   area.innerHTML = desenho ?? `<p class="vazio">${esc(t().semDiasFechados)}</p>`;
   return area;
 }
@@ -93,7 +107,7 @@ function graficoHoras(barras, U) {
   const fig = $("gHoras");
   const tabela = {
     cab: [U.col, t().colTrabalhado, t().colMeta, t().colSaldo],
-    linhas: barras.map(b => [U.rot(b), H(b.ms), H(b.meta), S(b.saldo)]),
+    linhas: barras.map(b => [U.rot(b), H(b.ms), H(b.meta), celulaSaldo(b.saldo)]),
   };
   if (!barras.some(b => b.ms || b.meta)) return montarFigura("gHoras", null, { cab: tabela.cab, linhas: [] });
   const aberta = i => U.ultimaAberta && i === barras.length - 1;
@@ -116,7 +130,8 @@ function graficoHoras(barras, U) {
   barras.forEach((b, i) => {
     const cx = m.l + banda * (i + 0.5);
     const hv = b.ms / HORA;
-    if (hv > 0) g += `<path class="barra${aberta(i) ? " parcial" : ""}" data-i="${i}" d="${colunaPath(cx - larg / 2, y(hv), larg, y(0) - y(hv))}"/>`;
+    const est = estadoSaldo(b.saldo);
+    if (hv > 0) g += `<path class="barra ${est}${aberta(i) ? " parcial" : ""}" data-i="${i}" d="${colunaPath(cx - larg / 2, y(hv), larg, y(0) - y(hv))}"/>`;
     if (b.meta) g += `<line class="meta" x1="${cx - larg / 2 - 3}" x2="${cx + larg / 2 + 3}" y1="${y(b.meta / HORA)}" y2="${y(b.meta / HORA)}"/>`;
     if (mostraRotulo(i, barras.length, banda)) g += `<text class="eixo" x="${cx}" y="${A - 6}" text-anchor="middle">${dm(b.data)}</text>`;
   });
@@ -126,9 +141,10 @@ function graficoHoras(barras, U) {
   const area = montarFigura("gHoras", `${svgAbre(L, A, U.graf)}${g}</svg>`, tabela);
   ligarDicas(area, i => {
     const b = barras[i];
+    const est = estadoSaldo(b.saldo);
     return {
       titulo: U.titulo(U.rot(b)) + (aberta(i) ? t().emAndamento : ""),
-      linhas: [[H(b.ms), t().trabalhado, ""], [H(b.meta), t().meta, "neutra"], [S(b.saldo), t().saldo, "nada"]],
+      linhas: [[H(b.ms), t().trabalhado, est], [H(b.meta), t().meta, "neutra"], [S(b.saldo), t().saldo, est]],
     };
   });
 }
@@ -139,7 +155,7 @@ function graficoSaldo(barras, U) {
   const acum = barras.map(b => (soma += b.saldo) / HORA);
   const tabela = {
     cab: [U.colAte, U.colSaldo, t().colAcumulado],
-    linhas: barras.map((b, i) => [U.rot(b), S(b.saldo), S(acum[i] * HORA)]),
+    linhas: barras.map((b, i) => [U.rot(b), celulaSaldo(b.saldo), celulaSaldo(acum[i] * HORA)]),
   };
   if (!barras.some(b => b.ms || b.meta)) return montarFigura("gSaldo", null, { cab: tabela.cab, linhas: [] });
   const L = larguraArea(fig);
@@ -164,11 +180,11 @@ function graficoSaldo(barras, U) {
     if (mostraRotulo(i, barras.length, banda)) g += `<text class="eixo" x="${x(i)}" y="${A - 6}" text-anchor="middle">${dm(b.data)}</text>`;
   });
   const pontos = acum.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`);
-  const cai = i => barras[i].saldo < 0;
-  // Agrupa trechos seguidos no mesmo sentido para manter as junções arredondadas
+  const est = i => estadoSaldo(barras[i].saldo);
+  // Agrupa trechos seguidos no mesmo estado para manter as junções arredondadas
   const trechos = [];
   for (let i = 1; i < acum.length; i++) {
-    const cl = cai(i) ? " queda" : "";
+    const cl = ` ${est(i)}`;
     const ultTrecho = trechos.at(-1);
     if (ultTrecho && ultTrecho[2] === cl) ultTrecho[1] = i;
     else trechos.push([i - 1, i, cl]);
@@ -181,10 +197,10 @@ function graficoSaldo(barras, U) {
     g += `<path class="linha-serie${cl}" d="M${pontos.slice(ini, fim + 1).join("L")}"/>`;
   }
   const ult = acum.length - 1;
-  g += `<circle class="ponto${cai(ult) ? " queda" : ""}" cx="${x(ult)}" cy="${y(acum[ult])}" r="5"/>`;
+  g += `<circle class="ponto ${est(ult)}" cx="${x(ult)}" cy="${y(acum[ult])}" r="5"/>`;
   g += `<text class="rotulo-dado" x="${x(ult) + 10}" y="${y(acum[ult])}" dy="0.32em">${S(acum[ult] * HORA)}</text>`;
   acum.forEach((v, i) => {
-    g += `<g class="foco" data-i="${i}"><line x1="${x(i)}" x2="${x(i)}" y1="${m.t}" y2="${m.t + h}"/><circle class="ponto${cai(i) ? " queda" : ""}" cx="${x(i)}" cy="${y(v)}" r="5"/></g>`;
+    g += `<g class="foco" data-i="${i}"><line x1="${x(i)}" x2="${x(i)}" y1="${m.t}" y2="${m.t + h}"/><circle class="ponto ${est(i)}" cx="${x(i)}" cy="${y(v)}" r="5"/></g>`;
   });
   barras.forEach((b, i) => {
     g += `<rect class="alvo" data-i="${i}" tabindex="${i === barras.length - 1 ? 0 : -1}" x="${m.l + banda * i}" y="${m.t}" width="${banda}" height="${h}" aria-label="${esc(`${U.ate(U.rot(b))}: ${S(acum[i] * HORA)}`)}"/>`;
@@ -192,7 +208,7 @@ function graficoSaldo(barras, U) {
   const area = montarFigura("gSaldo", `${svgAbre(L, A, U.grafSaldo)}${g}</svg>`, tabela);
   ligarDicas(area, i => ({
     titulo: U.ate(U.rot(barras[i])),
-    linhas: [[S(acum[i] * HORA), t().acumulado, cai(i) ? "queda" : ""], [S(barras[i].saldo), U.naUnidade, "nada"]],
+    linhas: [[S(acum[i] * HORA), t().acumulado, estadoSaldo(acum[i] * HORA)], [S(barras[i].saldo), U.naUnidade, est(i)]],
   }));
 }
 
